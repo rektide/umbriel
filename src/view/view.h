@@ -1299,9 +1299,9 @@ namespace umbriel {
     DeferredUnfullscreen m_deferredUnfullscreen;
     // Masks older fullscreen configures until the client commits the windowed-fullscreen exit configure.
     std::optional<uint32_t> m_windowedFullscreenExitSerial;
-    // An X11 window entered through the compositor toggle stays fullscreen until another compositor action releases
-    // it. This prevents Wine from immediately undoing the explicit user action with a contradictory EWMH request.
-    bool m_xCompositorFullscreen = false;
+    // Fullscreen entered through the compositor toggle stays owned until another compositor action releases it.
+    // Wine can immediately contradict the user action through either xdg-shell or EWMH.
+    bool m_compositorFullscreen = false;
     // Windowed fullscreen: the client's xdg state says fullscreen, which the fullscreen accessors hide from the layout.
     bool m_windowedFullscreen = false;
     void setWindowedFullscreen(bool windowed);
