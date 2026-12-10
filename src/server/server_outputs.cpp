@@ -1642,6 +1642,14 @@ namespace umbriel {
     m_outputEnableOverrides.remember(output.identity(), enabled);
   }
 
+  bool Server::initialOutputDpmsOff(const Output& output) const {
+    return m_outputPowerOverrides.isOff(output.identity());
+  }
+
+  void Server::rememberOutputPowerOverride(const Output& output, bool off) {
+    m_outputPowerOverrides.remember(output.identity(), off);
+  }
+
   bool Server::commitOutputEnabled(Output& target, bool enabled) {
     wlr_output_configuration_v1* config = wlr_output_configuration_v1_create();
     for (const auto& output : m_outputs) {

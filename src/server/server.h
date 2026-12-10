@@ -8,6 +8,7 @@
 #include "input/shortcuts_inhibit.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
+#include "output/power_overrides.h"
 #include "scene/border_rect.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
@@ -448,6 +449,7 @@ namespace umbriel {
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
     bool setOutputEnabled(Output& output, bool enabled);
+    void clearOutputPowerOverrides() { m_outputPowerOverrides.clear(); }
 
     // Create and destroy headless outputs at runtime, which is how a test drives a monitor being unplugged and coming
     // back. `mode` sizes the new output and paces its frames; without one it starts at 1280x720. Returns the new
@@ -561,6 +563,7 @@ namespace umbriel {
     void refreshScreenCastEffect(wlr_output* output);
     static void onWorkspaceCommit(wl_listener* listener, void* data);
     static void onSetGamma(wl_listener* listener, void* data);
+    static void onOutputPowerSetMode(wl_listener* listener, void* data);
     static void onOutputManagerApply(wl_listener* listener, void* data);
     static void onOutputManagerTest(wl_listener* listener, void* data);
     static void onOutputLayoutChange(wl_listener* listener, void* data);
@@ -598,6 +601,8 @@ namespace umbriel {
     bool commitOutputEnabled(Output& target, bool enabled);
     bool initialOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
+    bool initialOutputDpmsOff(const Output& output) const;
+    void rememberOutputPowerOverride(const Output& output, bool off);
     void restoreDisplacedViews();
     void refreshDisplacedWorkspace(Workspace& workspace);
     WorkspaceGroup* workspaceGroupFromHandle(wlr_ext_workspace_group_handle_v1* handle) const;
@@ -902,6 +907,7 @@ namespace umbriel {
     std::vector<std::unique_ptr<ImageCopySessionWatch>> m_imageCopySessions;
     wl_listener m_workspaceCommit{};
     wl_listener m_setGamma{};
+    wl_listener m_outputPowerSetMode{};
     wl_listener m_outputManagerApply{};
     wl_listener m_outputManagerTest{};
     wl_listener m_outputLayoutChange{};
@@ -927,6 +933,7 @@ namespace umbriel {
     // different identified monitors. An output-policy config reload clears
     // them.
     OutputEnableOverrides m_outputEnableOverrides;
+    OutputPowerOverrides m_outputPowerOverrides;
     ConnectorHdrState m_connectorHdrState;
     Dirty m_dirty = Dirty::None;
     ViewRegistry m_registry;
