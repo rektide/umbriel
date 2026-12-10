@@ -1876,6 +1876,8 @@ namespace umbriel {
        &IpcCommands::effects, &printEffects},
       {"windows", "", "list windows (app id and title)", IpcCommandGroup::Inspect, false, &IpcCommands::windows,
        &printWindows},
+      {"layout-state", "", "inspect conditional scrolling allocation state", IpcCommandGroup::Inspect, false,
+       &IpcCommands::layoutState, nullptr},
       {"focused-window", "", "print the focused window (app id and title)", IpcCommandGroup::Inspect, false,
        &IpcCommands::focusedWindow, &printWindowRow},
       {"workspaces", "", "list workspaces and their layouts", IpcCommandGroup::Inspect, false, &IpcCommands::workspaces,
