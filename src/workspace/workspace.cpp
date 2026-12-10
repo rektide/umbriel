@@ -11,6 +11,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "scene/effect_registry.h"
+#include "scene/focus_travel_ring.h"
 #include "scene/ssd_frame_geometry.h"
 #include "server/server.h"
 #include "view/floating.h"
@@ -233,6 +234,8 @@ namespace umbriel {
     m_tabs.releaseAll();
     discardCloseSnapshots();
     endLayoutMotion();
+    // The ring's nodes hang under m_tree: destroy them (and drop the travel state) before the tree goes away.
+    m_focusTravelRing.reset();
     for (View* view : m_views) {
       view->cancelPositionAnimation();
       const bool fs = view->currentFullscreen() || view->scheduledFullscreen();
@@ -402,6 +405,10 @@ namespace umbriel {
     m_active = active;
     if (m_handle != nullptr) {
       wlr_ext_workspace_handle_v1_set_active(m_handle, active);
+    }
+    if (!active) {
+      // The workspace stops showing; a ring over hidden windows would outlive its journey.
+      cancelFocusTravel();
     }
     applyVisibility();
     syncCloseSnapshots();
@@ -1206,6 +1213,11 @@ namespace umbriel {
     if (scrolling != nullptr && shift != 0.0) {
       scrolling->setScroll(scrolling->scroll() - shift);
     }
+    // A destination that leaves the layout (unmap, float, move) ends its journey here, before any dangling pointer
+    // could survive the removal.
+    if (m_focusTravel.destination == view) {
+      cancelFocusTravel();
+    }
     if (scrolling != nullptr) {
       // The column that just left may have been the focused one. Its survivor is judged now, against the column that
       // took its place, which is the first moment that pair can be measured.
@@ -1754,6 +1766,11 @@ namespace umbriel {
   void Workspace::applyTiledMotion(const wlr_box& usable, bool animate) {
     const Overview* overview = m_group->server()->overview();
     const bool overviewActive = overview != nullptr && overview->active();
+    // The overview owns the screen while it runs; a traveling ring underneath it is presentation nobody can see or
+    // interrupt, so it never survives into it.
+    if (overviewActive) {
+      cancelFocusTravel();
+    }
 
     struct Member {
       View* view;
@@ -1907,16 +1924,25 @@ namespace umbriel {
     }
 
     // A running or held motion heading for the same layout keeps going; anything else restarts from the current boxes.
+    bool sameMotionContinues = false;
     if ((m_motion.progress.animating() || m_motion.size.animating() || m_motion.waiting)
         && !views.empty()
         && views.size() == m_motion.views.size()) {
-      bool same = true;
-      for (size_t i = 0; i < views.size() && same; ++i) {
-        same = views[i].view == m_motion.views[i].view && sameBox(views[i].to, m_motion.views[i].to);
+      sameMotionContinues = true;
+      for (size_t i = 0; i < views.size() && sameMotionContinues; ++i) {
+        sameMotionContinues = views[i].view == m_motion.views[i].view && sameBox(views[i].to, m_motion.views[i].to);
       }
-      if (same) {
-        return;
-      }
+    }
+    // Travel binds to the motion this arrange built — including one it is about to keep unchanged. A running ring
+    // whose motion restarts either rebases onto a genuine common strip pan or cancels; it never rides arbitrary
+    // reflow.
+    if (m_focusTravel.pending) {
+      bindFocusTravel(views, animateMove, sameMotionContinues);
+    } else if (m_focusTravel.active && !sameMotionContinues) {
+      rebaseFocusTravel(views, animateMove);
+    }
+    if (sameMotionContinues) {
+      return;
     }
     for (const LayoutMotion::ViewEntry& running : m_motion.views) {
       if (std::ranges::none_of(views, [&](const LayoutMotion::ViewEntry& entry) {
@@ -2190,6 +2216,10 @@ namespace umbriel {
         }
       }
     }
+    // The ring rides exactly this monotonic geometry progress; no clock of its own.
+    if (m_focusTravel.active) {
+      presentFocusTravel(position);
+    }
     if (running) {
       return true;
     }
@@ -2203,6 +2233,9 @@ namespace umbriel {
         entry.view->endLayoutMotion();
       }
     }
+    // Natural completion: the ring finished on the destination's border, so hiding it is the handoff. The
+    // destination's own focused border is underneath at the same geometry.
+    cancelFocusTravel();
     return false;
   }
 
@@ -2219,6 +2252,257 @@ namespace umbriel {
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       entry.view->endLayoutMotion();
+    }
+    // Whatever tore the motion down (non-animated arrange, reflow with no movers, layout switch, destruction), the
+    // ring has no timeline to borrow anymore.
+    cancelFocusTravel();
+  }
+
+  void Workspace::requestFocusTravel(View* view, FocusReason reason) {
+    const auto& animation = config().animation;
+    if (!animation.enabled || !animation.focusTravel.enabled) {
+      cancelFocusTravel();
+      return;
+    }
+    const bool initiate = reason == FocusReason::Directional
+        || reason == FocusReason::XdgActivation
+        || reason == FocusReason::ForeignActivation;
+    const bool traveling = m_focusTravel.active || m_focusTravel.pending;
+    if (traveling && m_focusTravel.destination == view) {
+      // The quiet replays keep the journey: startup refocus and drag-drop restore reselect the already-selected
+      // window (the asynchronous layer dismissal), and so does an explicit fresh selection. A real manual action on
+      // the same view is the user taking over and ends the journey even though the view is unchanged. Automatic
+      // removal focus ends it too: the requested destination disappeared, rather than authorizing another journey.
+      switch (reason) {
+      case FocusReason::Grab:
+      case FocusReason::PointerPress:
+      case FocusReason::PointerHover:
+      case FocusReason::PointerScene:
+      case FocusReason::Gesture:
+      case FocusReason::Removal:
+        cancelFocusTravel();
+        return;
+      default:
+        return;
+      }
+    }
+    // Any other focus change is an intentional move away from the journey, whatever its reason: a pointer press,
+    // a grab, a gesture, or a new selection. Retargeting starts from where the ring is visible right now.
+    wlr_box ringBox{};
+    const bool ringVisible = m_focusTravelRing != nullptr && m_focusTravelRing->visible();
+    if (ringVisible) {
+      ringBox = m_focusTravelRing->box();
+    }
+    cancelFocusTravel();
+    if (!initiate || view == nullptr) {
+      return;
+    }
+
+    Server* server = m_group != nullptr ? m_group->server() : nullptr;
+    const Overview* overview = server != nullptr ? server->overview() : nullptr;
+    if (!view->mapped()
+        || !view->tiled()
+        || view->layoutFullscreen()
+        || view->pinned()
+        || !view->onActiveWorkspace()
+        || m_layout->columnOf(view) < 0
+        || scrollingLayout() == nullptr
+        || !m_active
+        || m_inSwitchTransition
+        || server == nullptr
+        || server->sessionLocked()
+        || (overview != nullptr && overview->active())) {
+      return;
+    }
+
+    // The caller ran before the workspace focus change, so the previous focus is still the visible origin. A
+    // retarget continues from the ring itself.
+    FocusTravelPath path{
+        .origin = view->presentedBox(),
+        .destPresented = view->presentedBox(),
+        .destFinal = {},
+        .verticalStrip = scrollingVertical(),
+        .lead = animation.focusTravel.lead,
+    };
+    if (ringVisible) {
+      path.origin = ringBox;
+    } else if (View* previous = focusedView(); previous != nullptr
+               && previous != view
+               && previous->mapped()
+               && previous->presentedBox().width > 0
+               && previous->presentedBox().height > 0) {
+      path.origin = previous->presentedBox();
+    }
+    if (path.origin.width <= 0 || path.origin.height <= 0) {
+      return;
+    }
+    m_focusTravel.destination = view;
+    m_focusTravel.path = path;
+    m_focusTravel.pending = true;
+    m_focusTravel.active = false;
+  }
+
+  void Workspace::cancelFocusTravel() {
+    const bool wasVisible = m_focusTravelRing != nullptr && m_focusTravelRing->visible();
+    m_focusTravel = {};
+    if (m_focusTravelRing != nullptr) {
+      m_focusTravelRing->hideImmediate();
+    }
+    // Cancellation happens outside ticks too; the erase needs one scheduled frame.
+    if (wasVisible && m_group != nullptr && m_group->output() != nullptr) {
+      wlr_output_schedule_frame(m_group->output()->wlr());
+    }
+  }
+
+  bool Workspace::focusTravelJourneyAccepted(const std::vector<LayoutMotion::ViewEntry>& views, bool animateMove) {
+    if (!animateMove) {
+      // No borrowed timeline: ordinary presentation handles this selection.
+      return false;
+    }
+    // The travel formula describes one common strip pan. A same-axis column swap keeps every member's size and
+    // axis and still fails the identical-delta test, so swaps, resizes, and rearrangements are refused here rather
+    // than fed to translation math that does not describe them. Bind and rebase apply the same gate.
+    std::vector<MotionBox> members;
+    members.reserve(views.size());
+    for (const LayoutMotion::ViewEntry& entry : views) {
+      members.push_back({.from = entry.from, .to = entry.to});
+    }
+    if (!isStripPan(members, scrollingVertical())) {
+      return false;
+    }
+    // Full endpoint identity: an endpoint that merely overlaps the viewport edge fits it but would draw translated,
+    // offset from the border the journey promises to meet.
+    const std::optional<wlr_box> viewport = focusTravelViewport();
+    return viewport.has_value()
+        && focusTravelEndpointsPreserved(
+               m_focusTravel.path, *viewport, config().appearance.borderWidth, config().appearance.outerBorderWidth
+        );
+  }
+
+  void Workspace::bindFocusTravel(
+      const std::vector<LayoutMotion::ViewEntry>& views, const bool animateMove, const bool sameMotionContinues
+  ) {
+    m_focusTravel.pending = false;
+    const auto entry = std::ranges::find_if(views, [&](const LayoutMotion::ViewEntry& candidate) {
+      return candidate.view == m_focusTravel.destination;
+    });
+    if (entry == views.end()) {
+      // The destination is stable or absent: selection that scrolls nothing falls back to ordinary behavior.
+      cancelFocusTravel();
+      return;
+    }
+    m_focusTravel.path.destPresented = entry->from;
+    m_focusTravel.path.destFinal = entry->to;
+    m_focusTravel.path.verticalStrip = scrollingVertical();
+    m_focusTravel.path.lead = config().animation.focusTravel.lead;
+    if (!focusTravelJourneyAccepted(views, animateMove)) {
+      cancelFocusTravel();
+      return;
+    }
+    // A journey bound onto a running motion with unchanged targets borrows its remaining progress; one that binds
+    // as the motion restarts starts at zero with it. Either way the ring begins where it is visible right now.
+    const double currentPos = m_motion.progressPhysics
+        ? std::clamp(m_motion.progress.current(), 0.0, 1.0)
+        : std::clamp(m_motion.geometryCurve.value(m_motion.progress.progress()), 0.0, 1.0);
+    m_focusTravel.progressAtBind = sameMotionContinues ? currentPos : 0.0;
+    if (m_focusTravel.progressAtBind >= 1.0) {
+      cancelFocusTravel();
+      return;
+    }
+    if (m_focusTravelRing == nullptr) {
+      m_focusTravelRing = std::make_unique<FocusTravelRing>(m_tree);
+    }
+    m_focusTravel.active = true;
+  }
+
+  void Workspace::rebaseFocusTravel(const std::vector<LayoutMotion::ViewEntry>& views, const bool animateMove) {
+    const auto entry = std::ranges::find_if(views, [&](const LayoutMotion::ViewEntry& candidate) {
+      return candidate.view == m_focusTravel.destination;
+    });
+    if (entry == views.end()) {
+      cancelFocusTravel();
+      return;
+    }
+    wlr_box ringBox = m_focusTravel.path.origin;
+    if (m_focusTravelRing != nullptr && m_focusTravelRing->visible()) {
+      ringBox = m_focusTravelRing->box();
+    }
+    m_focusTravel.path.origin = ringBox;
+    m_focusTravel.path.destPresented = entry->from;
+    m_focusTravel.path.destFinal = entry->to;
+    m_focusTravel.path.verticalStrip = scrollingVertical();
+    m_focusTravel.path.lead = config().animation.focusTravel.lead;
+    if (!focusTravelJourneyAccepted(views, animateMove)) {
+      cancelFocusTravel();
+      return;
+    }
+    // The motion restarts from zero with a fresh full-duration curve; the ring's rebased journey rides it whole.
+    m_focusTravel.progressAtBind = 0.0;
+  }
+
+  bool Workspace::focusTravelValid() const {
+    const auto& animation = config().animation;
+    if (!animation.enabled || !animation.focusTravel.enabled) {
+      return false;
+    }
+    Server* server = m_group != nullptr ? m_group->server() : nullptr;
+    if (server == nullptr || server->sessionLocked()) {
+      return false;
+    }
+    const Overview* overview = server->overview();
+    if (overview != nullptr && overview->active()) {
+      return false;
+    }
+    View* destination = m_focusTravel.destination;
+    return destination != nullptr
+        && destination->mapped()
+        && destination->tiled()
+        && !destination->layoutFullscreen()
+        && destination->workspace() == this
+        && m_layout->columnOf(destination) >= 0;
+  }
+
+  std::optional<wlr_box> Workspace::focusTravelViewport() const {
+    if (m_group == nullptr || m_group->output() == nullptr) {
+      return std::nullopt;
+    }
+    // Negative struts can push the tiled area outside the output; the ring may only promise visibility where the
+    // usable area and the tiled area actually overlap.
+    const wlr_box usable = usableArea();
+    const wlr_box tiled = tiledArea();
+    wlr_box intersection{};
+    if (!wlr_box_intersection(&intersection, &usable, &tiled)) {
+      return std::nullopt;
+    }
+    if (intersection.width <= 0 || intersection.height <= 0) {
+      return std::nullopt;
+    }
+    return intersection;
+  }
+
+  void Workspace::presentFocusTravel(double progress) {
+    if (!focusTravelValid()) {
+      cancelFocusTravel();
+      return;
+    }
+    // A journey bound onto a running motion presents the borrowed timeline's remaining fraction, so it starts where
+    // the ring is rather than leaping to the motion's global progress. Still one timeline, no second clock.
+    const double bound = std::clamp(m_focusTravel.progressAtBind, 0.0, 1.0);
+    const double journeyProgress = bound < 1.0 ? std::clamp((progress - bound) / (1.0 - bound), 0.0, 1.0) : 1.0;
+    const std::optional<wlr_box> viewport = focusTravelViewport();
+    const auto& appearance = config().appearance;
+    const std::optional<wlr_box> box = viewport
+        ? constrainedFocusTravelBox(
+              m_focusTravel.path, journeyProgress, *viewport, appearance.borderWidth, appearance.outerBorderWidth
+          )
+        : std::nullopt;
+    if (!box.has_value()) {
+      m_focusTravelRing->hideImmediate();
+      return;
+    }
+    m_focusTravelRing->present(*box);
+    if (m_group != nullptr && m_group->output() != nullptr) {
+      wlr_output_schedule_frame(m_group->output()->wlr());
     }
   }
 

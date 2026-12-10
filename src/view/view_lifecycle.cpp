@@ -774,7 +774,7 @@ namespace umbriel {
             && View::fromSurface(seat->keyboard_state.focused_surface) == this
             && !m_server->sessionLocked()
             && !padTookFocus) {
-          m_server->focusView(replacement, m_tiled ? FocusReason::Directional : FocusReason::Refocus);
+          m_server->focusView(replacement, m_tiled ? FocusReason::Removal : FocusReason::Refocus);
         } else {
           m_workspace->setFocusedView(replacement);
         }

@@ -562,6 +562,15 @@ action = "overview-open"
 # curve = "spring:1,900"
 # duration_ms = 250 # For non-spring curves; a spring sets its own length.
 
+# Opt-in traveling focus ring for scrolling-layout navigation. When enabled,
+# selecting a tiled window draws a compositor-owned ring that leads the
+# windows_move pan and lands on the destination's border. Presentation only:
+# focus and activation are unchanged. Shares the windows_move timeline, so it
+# has no duration_ms, curve, or shader of its own.
+# [animation.focus_travel]
+# enabled = false
+# lead = 0.6 # How far the ring leads the pan, 0.0-1.0.
+
 # A minimizing floating window fades out while it shrinks toward the bottom
 # center of its output; a restore plays the same timeline back.
 # [animation.windows_minimize]

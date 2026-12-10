@@ -1,8 +1,10 @@
 #pragma once
 #include "config/config.h"
 #include "core/animation.h"
+#include "layout/focus_travel.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
+#include "server/focus.h"
 #include "workspace/displaced_workspace.h"
 #include "workspace/tab_presenter.h"
 
@@ -26,6 +28,7 @@ struct fx_effect_shader;
 namespace umbriel {
 
   class DwindleLayout;
+  class FocusTravelRing;
   class MasterStackLayout;
   class Output;
   class ScrollingLayout;
@@ -401,6 +404,14 @@ namespace umbriel {
     bool scrollHoverFocusDeferred() const { return m_scrollHoverFocusDeferred; }
     void resumeScrollHoverFocus() { m_scrollHoverFocusDeferred = false; }
 
+    // Leading-focus travel: request (start, retarget, or deliberately cancel) the opt-in traveling ring toward
+    // `view`, per [animation.focus_travel]. Call while `view`'s workspace focus change is still pending, so the
+    // visible origin is read before the reveal moves the strip. Selection semantics never change: this is
+    // presentation that borrows the shared layout motion, and it cancels rather than ever touching real focus.
+    void requestFocusTravel(View* view, FocusReason reason);
+    // Erase the ring and drop the whole travel state; safe to call repeatedly.
+    void cancelFocusTravel();
+
   private:
     void transferTo(WorkspaceGroup& group);
     void syncFloatingLayer();
@@ -447,6 +458,12 @@ namespace umbriel {
     bool heldOpenerAlive(const View* view) const;
     void resumeHeldOpeners();
     void endLayoutMotion();
+    // Whether the traveling ring may keep running this tick: config on, not locked, no overview, destination still a
+    // mapped tile of this workspace. Revalidated every tick so drift (unmap, float, scratchpad, reload) cancels.
+    [[nodiscard]] bool focusTravelValid() const;
+    // The box the ring must stay inside: the usable area intersected with the strutted tiled area, so negative
+    // struts cannot promise visibility outside the output.
+    [[nodiscard]] std::optional<wlr_box> focusTravelViewport() const;
     // Dwindle and Master maximize: the motion starts from the boxes on screen.
     void setTileMaximized(View& view, bool maximized, bool animate);
     bool tilesCover() const { return m_layoutMode == LayoutMode::Dwindle || m_layoutMode == LayoutMode::Master; }
@@ -556,6 +573,17 @@ namespace umbriel {
       std::vector<ViewEntry> views;
     };
     LayoutMotion m_motion;
+    // Leading-focus travel internals. Bind attaches a pending request to the motion this arrange just built; rebase
+    // retargets a running ring after an unrelated motion restart, refusing any journey that is not a genuine common
+    // strip pan; present draws the ring for one geometry tick. All three treat the presenter as borrowed state.
+    void bindFocusTravel(const std::vector<LayoutMotion::ViewEntry>& views, bool animateMove, bool sameMotionContinues);
+    void rebaseFocusTravel(const std::vector<LayoutMotion::ViewEntry>& views, bool animateMove);
+    void presentFocusTravel(double progress);
+    // The shared bind/rebase acceptance gate: an animated motion that is a genuine common strip pan (every
+    // established member keeps its size and shifts by one identical strip-axis delta), the destination among the
+    // movers, and both natural endpoints surviving constraining exactly. Only the origin policy differs between
+    // bind and rebase; acceptance does not.
+    [[nodiscard]] bool focusTravelJourneyAccepted(const std::vector<LayoutMotion::ViewEntry>& views, bool animateMove);
     struct TrackedCloseSnapshot {
       CloseSnapshotId id = kInvalidCloseSnapshot;
       wlr_box canvas{};
@@ -565,6 +593,23 @@ namespace umbriel {
     };
     std::vector<TrackedCloseSnapshot> m_trackedCloseSnapshots;
     TabPresenter m_tabs{*this};
+    // Opt-in leading-focus travel ([animation.focus_travel]). The destination is a borrowed pointer kept valid by
+    // construction: detachFromLayout and every tick revalidation drop it, so no reference outlives a removed view.
+    struct FocusTravelState {
+      View* destination = nullptr;
+      FocusTravelPath path{};
+      // pending: a request recorded, waiting for the arrange that binds the journey's presented/final boxes.
+      // active: the journey is bound and the ring follows the running motion's monotonic geometry progress.
+      bool pending = false;
+      bool active = false;
+      // The geometry progress the borrowed motion had already reached when this journey bound. Ticks present at
+      // (progress - bindProgress) / (1 - bindProgress), so a journey bound onto a running motion starts where the
+      // ring is instead of leaping to the motion's global fraction. Zero for a journey that binds as the motion
+      // starts; still the borrowed timeline — no second clock.
+      double progressAtBind = 0.0;
+    };
+    FocusTravelState m_focusTravel;
+    std::unique_ptr<FocusTravelRing> m_focusTravelRing;
   };
 
   class WorkspaceGroup : public Animatable {
