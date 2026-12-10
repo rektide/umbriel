@@ -14,6 +14,7 @@ Arguments follow the action name as separate words. On the command line each wor
 | `<output>`                                                         | Connector or monitor name from `umbriel outputs`                                                                                                                                                                                                                     |
 | `<window-id>`                                                      | Window id from `umbriel windows`                                                                                                                                                                                                                                     |
 | `[<window-id>]`                                                    | The same id; the bare action targets the focused window                                                                                                                                                                                                              |
+| `<fraction> [--window <window-id>]`, `<delta> [--window <window-id>]` | Sizing actions: use the same fraction or delta, optionally selecting a window without focusing it                                                                                                                                                                 |
 | `[<output>]`                                                       | Connector or monitor name. Bare `dpms-off` and `dpms-on` target every configured output                                                                                                                                                                              |
 | `[<scratchpad>]`                                                   | Scratchpad name. The bare form selects the implicit `default` scratchpad, which exists only when no named scratchpads are configured                                                                                                                                 |
 | `<fraction>`                                                       | `0.1` to `4.0` of the column extent (above `1.0` spans several viewports, scrolling only), or `0.1` to `1.0` of the usable area for a floating window                                                                                                                |
@@ -31,6 +32,8 @@ Arguments follow the action name as separate words. On the command line each wor
 Effect `set` and `cycle` take the preset or pool name as a word and the target as `--window <window-id>` (window and border effects) or `--output <output>` (screen effects). For example, `effect-screen-set cinema --output vendor/panel` selects `cinema` on output `vendor/panel`, and `effect-window-cycle --window <window-id>` cycles that window's current pool. Omit the target for the focused window or preferred output. Cursor actions take no target. `off` is accepted only by `set`.
 
 Named `set` and successful `cycle` create a runtime override and clear suppression. `set off` and `toggle` suppress without forgetting the selected member; `reset` clears the override, suppression, and history, then resolves configuration. An unnamed cycle needs an underlying pool; an empty pool cannot cycle. See [Effects](effects.md) for selection and owner lifetimes.
+
+Sizing `set` and `modify` actions take `--window <window-id>` without focusing or revealing that window. Width actions resize its containing column; height actions resize the selected window. Primary and secondary extents follow the target workspace's layout. For floating windows, all these forms resize the window itself, just like the bare forms. Omit the qualifier to keep the focused-window behavior. An unknown or stale id returns `unknown window: <id>`.
 
 ## Apps
 
@@ -123,12 +126,12 @@ Sizing rules per layout live in [Window sizing and states](window-states.md#exte
 | `window-cycle-primary-extent-back`                                                             | Cycle the primary extent presets in reverse                 |
 | `window-cycle-secondary-extent`                                                                | Cycle the focused area's secondary extent through presets   |
 | `window-cycle-secondary-extent-back`                                                           | Cycle the secondary extent presets in reverse               |
-| `window-modify-height-down <delta>`                                                            | Resize the focused window from its bottom edge              |
-| `window-modify-height-up <delta>`                                                              | Resize the focused window from its top edge                 |
-| `window-modify-primary-extent <delta>`                                                         | Change the focused area's primary extent by a fraction      |
-| `window-modify-secondary-extent <delta>`                                                       | Change the focused area's secondary extent by a fraction    |
-| `window-modify-width-left <delta>`                                                             | Resize the focused column from its left edge                |
-| `window-modify-width-right <delta>`                                                            | Resize the focused column from its right edge               |
+| `window-modify-height-down <delta> [--window <window-id>]`                                     | Resize the focused window from its bottom edge              |
+| `window-modify-height-up <delta> [--window <window-id>]`                                       | Resize the focused window from its top edge                 |
+| `window-modify-primary-extent <delta> [--window <window-id>]`                                  | Change the focused area's primary extent by a fraction      |
+| `window-modify-secondary-extent <delta> [--window <window-id>]`                                | Change the focused area's secondary extent by a fraction    |
+| `window-modify-width-left <delta> [--window <window-id>]`                                      | Resize the focused column from its left edge                |
+| `window-modify-width-right <delta> [--window <window-id>]`                                     | Resize the focused column from its right edge               |
 | `window-move-by <delta-x> <delta-y> [--window <window-id>]`                                    | Move the floating window by logical pixels                  |
 | `window-move-down`                                                                             | Move down in its column, or a float to the bottom edge      |
 | `window-move-left`                                                                             | Move the focused window left, or a float to the left edge   |
@@ -147,8 +150,8 @@ Sizing rules per layout live in [Window sizing and states](window-states.md#exte
 | `window-move-to-output-right`                                                                  | Move the focused window to the output right                 |
 | `window-move-to-output-up`                                                                     | Move the focused window to the output above                 |
 | `window-move-up`                                                                               | Move up in its column, or a float to the top edge           |
-| `window-set-primary-extent <fraction>`                                                         | Set the focused area's primary extent fraction              |
-| `window-set-secondary-extent <fraction>`                                                       | Set the focused area's secondary extent fraction            |
+| `window-set-primary-extent <fraction> [--window <window-id>]`                                  | Set the focused area's primary extent fraction              |
+| `window-set-secondary-extent <fraction> [--window <window-id>]`                                | Set the focused area's secondary extent fraction            |
 | `window-set-region <left\|right\|top\|bottom\|top_left\|top_right\|bottom_left\|bottom_right>` | Place the stacking window in a half or quarter              |
 | `window-clear-region`                                                                          | Restore the window's normal position and size               |
 | `window-swap-down`                                                                             | Swap with the window below                                  |
