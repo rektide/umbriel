@@ -92,6 +92,7 @@ namespace umbriel {
       // temporary output-management choices, including overrides retained for
       // a currently disconnected monitor.
       m_outputEnableOverrides.clear();
+      m_outputPowerOverrides.clear();
       m_deferOutputManagerConfig = true;
       for (const auto& output : m_outputs) {
         (void)output->applyOutputState();
