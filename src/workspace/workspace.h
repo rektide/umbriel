@@ -312,20 +312,21 @@ namespace umbriel {
     bool toggleDwindleSplit();
     bool cycleFocusedWidth(int direction);
     bool cycleFocusedHeight(int direction);
-    bool setFocusedWidth(double fraction);
+    // An explicit target resizes without changing focus or revealing a column.
+    bool setFocusedWidth(double fraction, View* target = nullptr);
     bool centerFocusedColumn();
     // Incremental width change: step the focused column's current width
     // fraction by `delta`, as `stepFraction` does.
-    bool modifyFocusedWidth(double delta);
-    bool setFocusedHeight(double fraction);
-    bool modifyFocusedHeight(double delta);
+    bool modifyFocusedWidth(double delta, View* target = nullptr);
+    bool setFocusedHeight(double fraction, View* target = nullptr);
+    bool modifyFocusedHeight(double delta, View* target = nullptr);
     // Edge-anchored resize of the focused window: `edges` names the moving edge
     // (exactly one of WLR_EDGE_LEFT/RIGHT/TOP/BOTTOM) and `delta` is a signed
     // fraction of the usable extent on that edge's axis. Unlike
     // modifyFocusedWidth/Height the opposite edge stays put, so a positive delta
     // grows the window from that edge until the size saturates. An edge the active
     // layout cannot resize leaves the window untouched.
-    bool resizeFocusedEdge(uint32_t edges, double delta);
+    bool resizeFocusedEdge(uint32_t edges, double delta, View* target = nullptr);
     // Splits the space either side of the edge `view` shares with `across` evenly: two scrolling columns take half the
     // viewport each, side by side; other tiles get equal sizes, keeping their combined size.
     void evenOutTiledEdge(View& view, uint32_t edge, View& across);
@@ -423,7 +424,7 @@ namespace umbriel {
     std::unique_ptr<Layout> previewLayout() const;
     int layoutAttachIndex(const View* view) const;
     // Moves one edge of a tile `travel` layout pixels along its axis, as a pointer drag on it would.
-    bool moveTiledEdge(View& view, uint32_t edge, double travel);
+    bool moveTiledEdge(View& view, uint32_t edge, double travel, bool reevaluateFocused = true);
     // Gives the scrolling columns of `first` and the column right after it half the viewport each, shown side by side.
     // False when the two are not neighbouring scrolling columns.
     bool halveColumns(View& first, View& second);
