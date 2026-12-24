@@ -291,7 +291,7 @@ namespace umbriel {
     bool effectCapturePending(int captureLocks) const;
     bool captureExclusionPending(int captureLocks) const;
     void disarmEffectFrame();
-    wlr_output_layout_output* addToLayout();
+    wlr_output_layout_output* addToLayout(bool reconnecting);
     // The configured position, or where addToLayout would place the output automatically.
     std::array<int, 2> configuredPosition() const;
     void arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive);
