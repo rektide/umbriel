@@ -43,6 +43,7 @@ unit_tests = [
   ],
   ['keyboard-leds', ['unit/keyboard_leds.cpp'], [wayland_server_dep]],
   ['keyboard-state', ['unit/keyboard_state.cpp'], [wayland_server_dep]],
+  ['keysym-map', ['unit/keysym_map.cpp'], []],
   ['input-capture-geometry', ['unit/input_capture_geometry.cpp'], []],
   ['input-capture-permissions', ['unit/input_capture_permissions.cpp'], [umbriel_core_dep]],
   ['remote-desktop-permissions', ['unit/remote_desktop_permissions.cpp'], []],

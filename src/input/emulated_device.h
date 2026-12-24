@@ -30,10 +30,13 @@ namespace umbriel {
     );
 
     bool initialized() const { return m_initialized; }
+    bool isKeyPressed(uint32_t code) const { return m_keys.contains(code); }
     wlr_keyboard* wlr() { return m_initialized ? &m_keyboard : nullptr; }
     const wlr_keyboard* wlr() const { return m_initialized ? &m_keyboard : nullptr; }
     const wlr_keyboard_modifiers& modifiers() const { return m_keyboard.modifiers; }
 
+    // Releases held keys and rebuilds this keyboard's keymap from source (or fallbackNames).
+    bool rebuildKeymap(wlr_keyboard* source, const XkbNames& fallbackNames);
     // Emits a key event after checking initialization, evdev bounds, WLR_KEYBOARD_KEYS_CAP, and repeat filtering.
     bool key(uint32_t code, bool pressed);
     // Updates locked modifiers and layout group while preserving this device's own depressed/latched state.
@@ -46,6 +49,8 @@ namespace umbriel {
     static bool owns(const wlr_input_device* device);
 
   private:
+    bool applyKeymap(wlr_keyboard* source, const XkbNames& fallbackNames);
+
     wlr_keyboard m_keyboard{};
     bool m_initialized = false;
     std::unordered_set<uint32_t> m_keys;

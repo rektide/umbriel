@@ -1,17 +1,24 @@
 #include "server/remote_desktop.h"
 
+#include "config/config.h"
 #include "core/log.h"
 #include "input/eis.h"
 #include "input/eis_geometry.h"
+#include "input/emulated_device.h"
 #include "input/input_capture.h"
+#include "input/keyboard_layout.h"
+#include "input/keysym_map.h"
 #include "output/output.h"
+#include "server/keyboards.h"
 #include "server/overlays.h"
 #include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
+#include <linux/input-event-codes.h>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -112,6 +119,10 @@ namespace umbriel {
       std::vector<std::unique_ptr<SelectedMonitor>> monitors;
       bool monitorsInvalid = false;
 
+      std::unique_ptr<EmulatedKeyboard> legacyKeyboard;
+      std::unique_ptr<EmulatedPointer> legacyPointer;
+      KeysymMap keysymMap;
+
       EisInput::PortalEndpoint endpoint;
 
       explicit Session(Impl& owner) : owner(owner) {}
@@ -119,6 +130,83 @@ namespace umbriel {
       ~Session() {
         close(UMBRIEL_REMOTE_DESKTOP_SESSION_V1_REASON_TRANSPORT, false);
         monitors.clear();
+      }
+
+      EmulatedKeyboard* ensureLegacyKeyboard() {
+        if (legacyKeyboard != nullptr && legacyKeyboard->initialized()) {
+          return legacyKeyboard.get();
+        }
+        auto keyboard = std::make_unique<EmulatedKeyboard>();
+        wlr_keyboard* source = owner.server.keyboards().layoutSource();
+        const XkbNames fallback =
+            resolveXkbNames(config().input.keyboard, nullptr, owner.server.keyboards().systemKeymap());
+        if (!keyboard->initialize(source, fallback, "Umbriel remote desktop keyboard")) {
+          kLog.error("failed to initialize legacy remote desktop keyboard");
+          return nullptr;
+        }
+        owner.server.addEmulatedKeyboard(&keyboard->wlr()->base);
+        legacyKeyboard = std::move(keyboard);
+        return legacyKeyboard.get();
+      }
+
+      EmulatedPointer* ensureLegacyPointer() {
+        if (legacyPointer != nullptr && legacyPointer->initialized()) {
+          return legacyPointer.get();
+        }
+        auto pointer = std::make_unique<EmulatedPointer>();
+        pointer->initialize("Umbriel remote desktop pointer");
+        owner.server.addEmulatedPointer(&pointer->wlr()->base);
+        legacyPointer = std::move(pointer);
+        return legacyPointer.get();
+      }
+
+      void releaseLegacyInput(bool silent) {
+        if (legacyKeyboard != nullptr && legacyKeyboard->initialized()) {
+          if (silent) {
+            keysymMap.clear();
+          } else {
+            for (const KeysymKeyAction& action : keysymMap.releaseAll()) {
+              legacyKeyboard->key(action.keycode, action.pressed);
+            }
+          }
+          legacyKeyboard->release(silent);
+        } else {
+          keysymMap.clear();
+        }
+        if (legacyPointer != nullptr && legacyPointer->initialized()) {
+          legacyPointer->release(silent);
+        }
+      }
+
+      void destroyLegacyDevices(bool silent) {
+        releaseLegacyInput(silent);
+        if (legacyKeyboard != nullptr) {
+          legacyKeyboard->finish(silent);
+          legacyKeyboard.reset();
+        }
+        if (legacyPointer != nullptr) {
+          legacyPointer->finish(silent);
+          legacyPointer.reset();
+        }
+      }
+
+      void rebuildLegacyKeymap() {
+        if (legacyKeyboard == nullptr || !legacyKeyboard->initialized()) {
+          return;
+        }
+        for (const KeysymKeyAction& action : keysymMap.releaseAll()) {
+          legacyKeyboard->key(action.keycode, action.pressed);
+        }
+        wlr_keyboard* source = owner.server.keyboards().layoutSource();
+        const XkbNames fallback =
+            resolveXkbNames(config().input.keyboard, nullptr, owner.server.keyboards().systemKeymap());
+        legacyKeyboard->rebuildKeymap(source, fallback);
+      }
+
+      void syncLegacyModifiers(const wlr_keyboard_modifiers& modifiers) {
+        if (legacyKeyboard != nullptr && legacyKeyboard->initialized()) {
+          legacyKeyboard->syncLocks(modifiers.locked, modifiers.group);
+        }
       }
 
       bool isActiveOrPending() const {
@@ -192,6 +280,7 @@ namespace umbriel {
         if (previous == Phase::Reviewing && owner.cancelled) {
           owner.cancelled(id);
         }
+        destroyLegacyDevices(owner.server.stopping());
         if (endpoint.active()) {
           endpoint.close();
         }
@@ -537,6 +626,14 @@ namespace umbriel {
           close(UMBRIEL_REMOTE_DESKTOP_SESSION_V1_REASON_LAYOUT_CHANGED, true);
           return;
         }
+
+        // Atomically drain and release all legacy holds and detach legacy devices
+        // BEFORE minting the per-session EIS portal endpoint.
+        destroyLegacyDevices(owner.server.stopping());
+        if (phase != Phase::Started) {
+          return;
+        }
+
         EisInput* eis = owner.server.eisInput();
         if (eis == nullptr) {
           umbriel_remote_desktop_session_v1_send_failed(
@@ -569,7 +666,186 @@ namespace umbriel {
       }
 
       bool canAcceptNotify(uint32_t requiredDevice) const {
-        return phase == Phase::Started && !owner.blocked() && (approvedDevices & requiredDevice) != 0;
+        return phase == Phase::Started
+            && !owner.blocked()
+            && !owner.server.overlays().confirmationVisible()
+            && (approvedDevices & requiredDevice) != 0;
+      }
+
+      void notifyMotion(wl_fixed_t dxFixed, wl_fixed_t dyFixed) {
+        if (!canAcceptNotify(kDevicePointer)) {
+          return;
+        }
+        const auto delta = mapEiRelativeLogical(wl_fixed_to_double(dxFixed), wl_fixed_to_double(dyFixed));
+        if (!delta) {
+          return;
+        }
+        EmulatedPointer* pointer = ensureLegacyPointer();
+        if (pointer != nullptr && pointer->motion(delta->dx, delta->dy)) {
+          pointer->frame();
+        }
+      }
+
+      void notifyMotionAbsolute(uint32_t monitorIndex, wl_fixed_t xFixed, wl_fixed_t yFixed) {
+        if (!canAcceptNotify(kDevicePointer) || monitorsInvalid || monitorIndex >= monitors.size()) {
+          return;
+        }
+        const SelectedMonitor* mon = monitors[monitorIndex].get();
+        if (mon == nullptr || mon->output == nullptr) {
+          return;
+        }
+        const double x = wl_fixed_to_double(xFixed);
+        const double y = wl_fixed_to_double(yFixed);
+        if (!std::isfinite(x)
+            || !std::isfinite(y)
+            || x < 0.0
+            || y < 0.0
+            || x >= static_cast<double>(mon->width)
+            || y >= static_cast<double>(mon->height)) {
+          return;
+        }
+        const LogicalPoint logical{
+            .x = static_cast<double>(mon->x) + x,
+            .y = static_cast<double>(mon->y) + y,
+        };
+        wlr_box layoutBox{};
+        wlr_output_layout_get_box(owner.server.outputLayout(), nullptr, &layoutBox);
+        const auto normalized =
+            normalizeLogicalPoint(logical, layoutBox.x, layoutBox.y, layoutBox.width, layoutBox.height);
+        if (!normalized) {
+          return;
+        }
+        EmulatedPointer* pointer = ensureLegacyPointer();
+        if (pointer != nullptr && pointer->motionAbsolute(normalized->x, normalized->y)) {
+          pointer->frame();
+        }
+      }
+
+      void notifyButton(uint32_t code, uint32_t state) {
+        if (!canAcceptNotify(kDevicePointer) || state > 1 || code < BTN_MISC || code > KEY_MAX) {
+          return;
+        }
+        EmulatedPointer* pointer = ensureLegacyPointer();
+        if (pointer != nullptr && pointer->button(code, state != 0)) {
+          pointer->frame();
+        }
+      }
+
+      void notifyAxis(wl_fixed_t dxFixed, wl_fixed_t dyFixed, uint32_t finish) {
+        if (!canAcceptNotify(kDevicePointer)) {
+          return;
+        }
+        const double dx = wl_fixed_to_double(dxFixed);
+        const double dy = wl_fixed_to_double(dyFixed);
+        if (!std::isfinite(dx) || !std::isfinite(dy)) {
+          return;
+        }
+        const bool hasDelta = dx != 0.0 || dy != 0.0;
+        const bool finished = finish != 0;
+        if (!hasDelta && !finished) {
+          return;
+        }
+        EmulatedPointer* pointer = ensureLegacyPointer();
+        if (pointer == nullptr) {
+          return;
+        }
+        if (hasDelta) {
+          pointer->accumulateScrollDelta(dx, dy);
+          pointer->frame();
+        }
+        if (finished) {
+          pointer->markScrollStop(true, true);
+          pointer->frame();
+        }
+      }
+
+      void notifyAxisDiscrete(uint32_t axis, int32_t steps) {
+        if (!canAcceptNotify(kDevicePointer)
+            || (axis != UMBRIEL_REMOTE_DESKTOP_SESSION_V1_AXIS_VERTICAL
+                && axis != UMBRIEL_REMOTE_DESKTOP_SESSION_V1_AXIS_HORIZONTAL)
+            || steps == 0) {
+          return;
+        }
+        const int64_t scaled = static_cast<int64_t>(steps) * WLR_POINTER_AXIS_DISCRETE_STEP;
+        if (scaled < std::numeric_limits<int32_t>::min() || scaled > std::numeric_limits<int32_t>::max()) {
+          return;
+        }
+        EmulatedPointer* pointer = ensureLegacyPointer();
+        if (pointer == nullptr) {
+          return;
+        }
+        const auto discrete = static_cast<int32_t>(scaled);
+        if (axis == UMBRIEL_REMOTE_DESKTOP_SESSION_V1_AXIS_HORIZONTAL) {
+          pointer->accumulateScrollDiscrete(discrete, 0);
+        } else {
+          pointer->accumulateScrollDiscrete(0, discrete);
+        }
+        pointer->frame();
+      }
+
+      void notifyKeycode(uint32_t code, uint32_t state) {
+        if (!canAcceptNotify(kDeviceKeyboard) || state > 1 || code > KEY_MAX) {
+          return;
+        }
+        EmulatedKeyboard* keyboard = ensureLegacyKeyboard();
+        if (keyboard != nullptr) {
+          keyboard->key(code, state != 0);
+        }
+      }
+
+      void notifyKeysym(uint32_t symbol, uint32_t state) {
+        if (!canAcceptNotify(kDeviceKeyboard) || state > 1 || symbol == XKB_KEY_NoSymbol) {
+          return;
+        }
+        const auto sym = static_cast<xkb_keysym_t>(symbol);
+        if (state == 0) {
+          if (legacyKeyboard == nullptr || !legacyKeyboard->initialized()) {
+            return;
+          }
+          for (const KeysymKeyAction& action : keysymMap.release(sym)) {
+            legacyKeyboard->key(action.keycode, action.pressed);
+          }
+          return;
+        }
+        EmulatedKeyboard* keyboard = ensureLegacyKeyboard();
+        if (keyboard == nullptr) {
+          return;
+        }
+        wlr_keyboard* wlrKbd = keyboard->wlr();
+        if (wlrKbd == nullptr || wlrKbd->keymap == nullptr) {
+          return;
+        }
+        const xkb_layout_index_t group = wlrKbd->xkb_state != nullptr
+            ? xkb_state_serialize_layout(wlrKbd->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE)
+            : wlrKbd->modifiers.group;
+        const auto actions =
+            keysymMap.press(wlrKbd->keymap, group, wlrKbd->modifiers.depressed, wlrKbd->modifiers.locked, sym);
+        if (!actions || actions->empty()) {
+          return;
+        }
+        std::vector<uint32_t> pressedByCall;
+        pressedByCall.reserve(actions->size());
+        bool targetPressed = false;
+        for (size_t i = 0; i < actions->size(); ++i) {
+          const KeysymKeyAction& action = (*actions)[i];
+          const bool isTarget = i + 1 == actions->size();
+          if (keyboard->key(action.keycode, action.pressed)) {
+            if (action.pressed) {
+              pressedByCall.push_back(action.keycode);
+            }
+            if (isTarget) {
+              targetPressed = true;
+            }
+          } else if (isTarget) {
+            break;
+          }
+        }
+        if (!targetPressed) {
+          (void)keysymMap.release(sym);
+          for (auto it = pressedByCall.rbegin(); it != pressedByCall.rend(); ++it) {
+            keyboard->key(*it, false);
+          }
+        }
       }
     };
 
@@ -848,34 +1124,33 @@ namespace umbriel {
           [](wl_client*, wl_resource* resource, uint32_t serial) { sessionFrom(resource).commit(serial); },
       .connect_eis =
           [](wl_client*, wl_resource* resource, uint32_t serial) { sessionFrom(resource).connectEis(serial); },
-      // Notify* handlers validate state/mask and no-op cleanly in U2; U3 wires actual legacy delivery.
       .motion =
-          [](wl_client*, wl_resource* resource, wl_fixed_t, wl_fixed_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDevicePointer);
+          [](wl_client*, wl_resource* resource, wl_fixed_t dx, wl_fixed_t dy) {
+            sessionFrom(resource).notifyMotion(dx, dy);
           },
       .motion_absolute =
-          [](wl_client*, wl_resource* resource, uint32_t, wl_fixed_t, wl_fixed_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDevicePointer);
+          [](wl_client*, wl_resource* resource, uint32_t monitorIndex, wl_fixed_t x, wl_fixed_t y) {
+            sessionFrom(resource).notifyMotionAbsolute(monitorIndex, x, y);
           },
       .button =
-          [](wl_client*, wl_resource* resource, uint32_t, uint32_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDevicePointer);
+          [](wl_client*, wl_resource* resource, uint32_t code, uint32_t state) {
+            sessionFrom(resource).notifyButton(code, state);
           },
       .axis =
-          [](wl_client*, wl_resource* resource, wl_fixed_t, wl_fixed_t, uint32_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDevicePointer);
+          [](wl_client*, wl_resource* resource, wl_fixed_t dx, wl_fixed_t dy, uint32_t finish) {
+            sessionFrom(resource).notifyAxis(dx, dy, finish);
           },
       .axis_discrete =
-          [](wl_client*, wl_resource* resource, uint32_t, int32_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDevicePointer);
+          [](wl_client*, wl_resource* resource, uint32_t axis, int32_t steps) {
+            sessionFrom(resource).notifyAxisDiscrete(axis, steps);
           },
       .keycode =
-          [](wl_client*, wl_resource* resource, uint32_t, uint32_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDeviceKeyboard);
+          [](wl_client*, wl_resource* resource, uint32_t code, uint32_t state) {
+            sessionFrom(resource).notifyKeycode(code, state);
           },
       .keysym =
-          [](wl_client*, wl_resource* resource, uint32_t, uint32_t) {
-            (void)sessionFrom(resource).canAcceptNotify(kDeviceKeyboard);
+          [](wl_client*, wl_resource* resource, uint32_t symbol, uint32_t state) {
+            sessionFrom(resource).notifyKeysym(symbol, state);
           },
   };
 
@@ -960,6 +1235,58 @@ namespace umbriel {
     for (const uint64_t sid : toClose) {
       if (Impl::Session* s = m_impl->findSession(sid)) {
         s->close(UMBRIEL_REMOTE_DESKTOP_SESSION_V1_REASON_LAYOUT_CHANGED, true);
+      }
+    }
+  }
+
+  void RemoteDesktop::releaseAll() {
+    std::vector<uint64_t> ids;
+    ids.reserve(m_impl->sessions.size());
+    for (const auto& s : m_impl->sessions) {
+      if (s->phase == Impl::Phase::Started) {
+        ids.push_back(s->id);
+      }
+    }
+    const bool silent = m_impl->server.stopping();
+    for (const uint64_t sid : ids) {
+      if (Impl::Session* s = m_impl->findSession(sid)) {
+        s->releaseLegacyInput(silent);
+      }
+    }
+  }
+
+  void RemoteDesktop::applyConfig() {
+    if (m_impl->server.stopping()) {
+      return;
+    }
+    std::vector<uint64_t> ids;
+    ids.reserve(m_impl->sessions.size());
+    for (const auto& s : m_impl->sessions) {
+      if (s->phase == Impl::Phase::Started && s->legacyKeyboard != nullptr) {
+        ids.push_back(s->id);
+      }
+    }
+    for (const uint64_t sid : ids) {
+      if (Impl::Session* s = m_impl->findSession(sid)) {
+        s->rebuildLegacyKeymap();
+      }
+    }
+  }
+
+  void RemoteDesktop::updateModifiers(const wlr_keyboard_modifiers& modifiers) {
+    if (m_impl->blocked()) {
+      return;
+    }
+    std::vector<uint64_t> ids;
+    ids.reserve(m_impl->sessions.size());
+    for (const auto& s : m_impl->sessions) {
+      if (s->phase == Impl::Phase::Started && s->legacyKeyboard != nullptr) {
+        ids.push_back(s->id);
+      }
+    }
+    for (const uint64_t sid : ids) {
+      if (Impl::Session* s = m_impl->findSession(sid)) {
+        s->syncLegacyModifiers(modifiers);
       }
     }
   }

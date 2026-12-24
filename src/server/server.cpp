@@ -323,9 +323,12 @@ namespace umbriel {
         m_seat->notifyPointerModifiers(true);
       } else if (!sessionLocked()) {
         refocus();
-        if (m_eisInput != nullptr) {
-          if (wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat->wlr()); keyboard != nullptr) {
+        if (wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat->wlr()); keyboard != nullptr) {
+          if (m_eisInput != nullptr) {
             m_eisInput->updateModifiers(keyboard->modifiers);
+          }
+          if (m_remoteDesktop != nullptr) {
+            m_remoteDesktop->updateModifiers(keyboard->modifiers);
           }
         }
       }

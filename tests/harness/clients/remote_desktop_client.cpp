@@ -441,6 +441,76 @@ namespace {
         ei_device_frame(ctx->pointerRel, ei_now(ctx->sender));
         std::println("ei-button-sent session={} code={} pressed={}", ctx->name, code, pressed);
       }
+    } else if (action == "notify-motion") {
+      double dx = 0;
+      double dy = 0;
+      input >> dx >> dy;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr) {
+        umbriel_remote_desktop_session_v1_motion(ctx->proxy, wl_fixed_from_double(dx), wl_fixed_from_double(dy));
+        std::println("notify-motion-sent session={}", ctx->name);
+      }
+    } else if (action == "notify-motion-abs") {
+      uint32_t monitorIndex = 0;
+      double x = 0;
+      double y = 0;
+      input >> monitorIndex >> x >> y;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr) {
+        umbriel_remote_desktop_session_v1_motion_absolute(
+            ctx->proxy, monitorIndex, wl_fixed_from_double(x), wl_fixed_from_double(y)
+        );
+        std::println("notify-motion-abs-sent session={}", ctx->name);
+      }
+    } else if (action == "notify-button") {
+      uint32_t code = 0;
+      uint32_t btnState = 0;
+      input >> code >> btnState;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr) {
+        umbriel_remote_desktop_session_v1_button(ctx->proxy, code, btnState);
+        std::println("notify-button-sent session={} code={} state={}", ctx->name, code, btnState);
+      }
+    } else if (action == "notify-axis") {
+      double dx = 0;
+      double dy = 0;
+      uint32_t finish = 0;
+      input >> dx >> dy >> finish;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr) {
+        umbriel_remote_desktop_session_v1_axis(
+            ctx->proxy, wl_fixed_from_double(dx), wl_fixed_from_double(dy), finish
+        );
+        std::println("notify-axis-sent session={}", ctx->name);
+      }
+    } else if (action == "notify-axis-discrete") {
+      uint32_t axis = 0;
+      int32_t steps = 0;
+      input >> axis >> steps;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr) {
+        umbriel_remote_desktop_session_v1_axis_discrete(ctx->proxy, axis, steps);
+        std::println("notify-axis-discrete-sent session={}", ctx->name);
+      }
+    } else if (action == "notify-keycode") {
+      uint32_t code = 0;
+      uint32_t keyState = 0;
+      input >> code >> keyState;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr) {
+        umbriel_remote_desktop_session_v1_keycode(ctx->proxy, code, keyState);
+        std::println("notify-keycode-sent session={} code={} state={}", ctx->name, code, keyState);
+      }
+    } else if (action == "notify-keysym") {
+      std::string symToken;
+      uint32_t keyState = 0;
+      input >> symToken >> keyState;
+      SessionCtx* ctx = state.active();
+      if (ctx != nullptr && ctx->proxy != nullptr && !symToken.empty()) {
+        const auto symbol = static_cast<uint32_t>(std::stoul(symToken, nullptr, 0));
+        umbriel_remote_desktop_session_v1_keysym(ctx->proxy, symbol, keyState);
+        std::println("notify-keysym-sent session={} symbol={} state={}", ctx->name, symbol, keyState);
+      }
     } else if (action == "close") {
       state.sessions.erase(state.currentSession);
       std::println("destroyed session={}", state.currentSession);

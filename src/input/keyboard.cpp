@@ -288,6 +288,9 @@ namespace umbriel {
     if (!m_virtual && m_server->eisInput() != nullptr) {
       m_server->eisInput()->updateModifiers(m_keyboard->modifiers);
     }
+    if (!m_virtual && m_server->remoteDesktop() != nullptr) {
+      m_server->remoteDesktop()->updateModifiers(m_keyboard->modifiers);
+    }
     m_server->keyboards().rememberInputSource(*this);
     cancelRepeat();
     m_server->notifyIdleActivity();

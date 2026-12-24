@@ -23,41 +23,59 @@ namespace umbriel {
 
   EmulatedKeyboard::~EmulatedKeyboard() { finish(false); }
 
+  bool EmulatedKeyboard::applyKeymap(wlr_keyboard* source, const XkbNames& fallbackNames) {
+    if (source != nullptr && source->keymap != nullptr) {
+      if (!wlr_keyboard_set_keymap(&m_keyboard, source->keymap)) {
+        return false;
+      }
+      const auto& mods = source->modifiers;
+      wlr_keyboard_notify_modifiers(&m_keyboard, 0, 0, mods.locked, mods.group);
+      return true;
+    }
+    const xkb_rule_names rules{
+        .rules = nullptr,
+        .model = fallbackNames.model.empty() ? nullptr : fallbackNames.model.c_str(),
+        .layout = fallbackNames.layout.empty() ? nullptr : fallbackNames.layout.c_str(),
+        .variant = fallbackNames.variant.empty() ? nullptr : fallbackNames.variant.c_str(),
+        .options = fallbackNames.options.empty() ? nullptr : fallbackNames.options.c_str(),
+    };
+    xkb_context* xkbContext = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    xkb_keymap* keymap = xkbContext == nullptr
+        ? nullptr
+        : xkb_keymap_new_from_names(xkbContext, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    bool ok = false;
+    if (keymap != nullptr) {
+      ok = wlr_keyboard_set_keymap(&m_keyboard, keymap);
+      if (ok) {
+        wlr_keyboard_notify_modifiers(&m_keyboard, 0, 0, 0, 0);
+      }
+      xkb_keymap_unref(keymap);
+    }
+    if (xkbContext != nullptr) {
+      xkb_context_unref(xkbContext);
+    }
+    return ok && m_keyboard.keymap != nullptr;
+  }
+
   bool EmulatedKeyboard::initialize(wlr_keyboard* source, const XkbNames& fallbackNames, const char* name) {
     if (m_initialized) {
       finish(false);
     }
     wlr_keyboard_init(&m_keyboard, &kKeyboardImpl, name);
     m_initialized = true;
-    if (source != nullptr && source->keymap != nullptr) {
-      wlr_keyboard_set_keymap(&m_keyboard, source->keymap);
-      const auto& mods = source->modifiers;
-      wlr_keyboard_notify_modifiers(&m_keyboard, 0, 0, mods.locked, mods.group);
-    } else {
-      const xkb_rule_names rules{
-          .rules = nullptr,
-          .model = fallbackNames.model.empty() ? nullptr : fallbackNames.model.c_str(),
-          .layout = fallbackNames.layout.empty() ? nullptr : fallbackNames.layout.c_str(),
-          .variant = fallbackNames.variant.empty() ? nullptr : fallbackNames.variant.c_str(),
-          .options = fallbackNames.options.empty() ? nullptr : fallbackNames.options.c_str(),
-      };
-      xkb_context* xkbContext = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-      xkb_keymap* keymap = xkbContext == nullptr
-          ? nullptr
-          : xkb_keymap_new_from_names(xkbContext, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-      if (keymap != nullptr) {
-        wlr_keyboard_set_keymap(&m_keyboard, keymap);
-        xkb_keymap_unref(keymap);
-      }
-      if (xkbContext != nullptr) {
-        xkb_context_unref(xkbContext);
-      }
-    }
-    if (m_keyboard.keymap == nullptr) {
+    if (!applyKeymap(source, fallbackNames)) {
       finish(true);
       return false;
     }
     return true;
+  }
+
+  bool EmulatedKeyboard::rebuildKeymap(wlr_keyboard* source, const XkbNames& fallbackNames) {
+    if (!m_initialized) {
+      return false;
+    }
+    release(false);
+    return applyKeymap(source, fallbackNames);
   }
 
   bool EmulatedKeyboard::key(uint32_t code, bool pressed) {

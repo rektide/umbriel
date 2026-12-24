@@ -11,6 +11,7 @@
 #include <vector>
 
 struct wl_client;
+struct wlr_keyboard_modifiers;
 
 namespace umbriel {
 
@@ -44,6 +45,9 @@ namespace umbriel {
 
     bool hasActiveOrPending() const;
     void onOutputsChanged();
+    void releaseAll();
+    void applyConfig();
+    void updateModifiers(const wlr_keyboard_modifiers& modifiers);
     void stopAllEmergency();
     void suspendForLockOrInactive();
     void stopAllUnavailable();

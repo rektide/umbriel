@@ -11,6 +11,7 @@
 #include "input/system_keymap.h"
 #include "input/text_input.h"
 #include "server/ipc.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
@@ -355,6 +356,9 @@ namespace umbriel {
     }
     if (m_server.eisInput() != nullptr) {
       m_server.eisInput()->applyConfig();
+    }
+    if (m_server.remoteDesktop() != nullptr) {
+      m_server.remoteDesktop()->applyConfig();
     }
     if (m_layoutSource != nullptr) {
       syncLayout(m_layoutSource);

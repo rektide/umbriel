@@ -324,9 +324,139 @@ await_events "$CLIENT_LOG" 'ei-disconnected session=s9' 1 "s9 ei disconnected on
 chmod 0600 "$ISOLATED/state/umbriel/remote-desktop-permissions.json"
 iso_umbriel remote-desktop-revoke "$ERR_ID" > /dev/null
 
+# --- Test I: Legacy Notify* input (motion, absolute + OOB rejection, button, smooth & discrete axis,
+#             keycode, shifted & overlapping keysyms), atomic EIS handoff releasing held legacy input,
+#             and post-EIS Notify* rejection ---
+# HEADLESS-1 was resized to 1024x768 in Test E.
+send_rd 'new-session s10' 'application legacy-notify' 'persistence 0' 'add-monitor HEADLESS-1 0 0 1024 768' 'prepare 3'
+wait_rd_confirm 1
+physical 'tap 28'
+await_events "$CLIENT_LOG" 'prepared session=s10 .* status=0 devices=3' 1 "s10 approved once"
+send_rd 'commit'
+await_events "$CLIENT_LOG" 'started session=s10 .* status=0 devices=3' 1 "s10 started"
+
+# 1. Absolute motion on selected monitor (index 0) and relative motion.
+# First motion re-enters the focused surface (emitting pointer-enter); second emits pointer-motion.
+motion_before=$(events "$LOCAL_LOG" 'pointer-motion ')
+send_rd 'notify-motion-abs 0 320 240' 'notify-motion-abs 0 420 340' 'sync abs-ok'
+await_events "$CLIENT_LOG" 'sync abs-ok' 1 "abs-ok synced"
+await_events "$LOCAL_LOG" 'pointer-motion ' $((motion_before + 1)) "legacy absolute motion observed"
+
+# Out-of-bounds absolute motion (x == width, negative x, and invalid monitor_index) must be rejected.
+motion_oob_before=$(events "$LOCAL_LOG" 'pointer-motion ')
+send_rd 'notify-motion-abs 0 1024 240' 'notify-motion-abs 0 -1 240' 'notify-motion-abs 1 100 100' 'sync abs-oob'
+await_events "$CLIENT_LOG" 'sync abs-oob' 1 "abs-oob synced"
+if (($(events "$LOCAL_LOG" 'pointer-motion ') != motion_oob_before)); then
+  echo "out-of-bounds legacy absolute motion was not rejected"
+  tail -n 20 "$LOCAL_LOG"
+  exit 1
+fi
+
+# Relative motion moves the pointer further.
+motion_rel_before=$(events "$LOCAL_LOG" 'pointer-motion ')
+send_rd 'notify-motion 25 15' 'sync rel-ok'
+await_events "$CLIENT_LOG" 'sync rel-ok' 1 "rel-ok synced"
+await_events "$LOCAL_LOG" 'pointer-motion ' $((motion_rel_before + 1)) "legacy relative motion observed"
+
+# 2. Pointer button press & release.
+btn_press_before=$(events "$LOCAL_LOG" 'pointer-button code=272 state=pressed')
+btn_rel_before=$(events "$LOCAL_LOG" 'pointer-button code=272 state=released')
+send_rd 'notify-button 272 1' 'notify-button 272 0' 'sync btn-ok'
+await_events "$CLIENT_LOG" 'sync btn-ok' 1 "btn-ok synced"
+await_events "$LOCAL_LOG" 'pointer-button code=272 state=pressed' $((btn_press_before + 1)) "legacy button press observed"
+await_events "$LOCAL_LOG" 'pointer-button code=272 state=released' $((btn_rel_before + 1)) "legacy button release observed"
+
+# 3. Smooth axis (with finish=1) and discrete axis (horizontal, -2 steps -> -30.000).
+send_rd 'notify-axis 0 12.5 1' 'notify-axis-discrete 1 -2' 'sync axis-ok'
+await_events "$CLIENT_LOG" 'sync axis-ok' 1 "axis-ok synced"
+await_events "$LOCAL_LOG" 'pointer-axis axis=0 value=12\.500' 1 "legacy smooth axis observed"
+await_events "$LOCAL_LOG" 'pointer-axis axis=1 value=-30\.000' 1 "legacy discrete axis observed"
+
+# 4. Evdev keycode (evdev 31 = 's', no XKB +8).
+send_rd 'notify-keycode 31 1' 'notify-keycode 31 0' 'sync kc-ok'
+await_events "$CLIENT_LOG" 'sync kc-ok' 1 "kc-ok synced"
+await_events "$LOCAL_LOG" 'keyboard-key code=31 state=pressed' 1 "legacy keycode press observed"
+await_events "$LOCAL_LOG" 'keyboard-key code=31 state=released' 1 "legacy keycode release observed"
+
+# 5. Shifted keysym ('!' = 0x21 -> Shift 42 + KEY_1 2) and overlapping '?' (0x3f -> KEY_SLASH 53).
+shift_press_before=$(events "$LOCAL_LOG" 'keyboard-key code=42 state=pressed')
+shift_rel_before=$(events "$LOCAL_LOG" 'keyboard-key code=42 state=released')
+mod_shift_before=$(events "$LOCAL_LOG" 'keyboard-modifiers depressed=1 ')
+send_rd 'notify-keysym 0x21 1' 'sync ks-bang-down'
+await_events "$CLIENT_LOG" 'sync ks-bang-down' 1 "ks-bang-down synced"
+await_events "$LOCAL_LOG" 'keyboard-key code=42 state=pressed' $((shift_press_before + 1)) "shifted keysym Shift press observed"
+await_events "$LOCAL_LOG" 'keyboard-modifiers depressed=1 ' $((mod_shift_before + 1)) "shifted keysym Shift modifier observed"
+await_events "$LOCAL_LOG" 'keyboard-key code=2 state=pressed' 1 "shifted keysym KEY_1 press observed"
+
+# Press '?' while '!' is held, then release '!' -> Shift must stay held (no release yet).
+send_rd 'notify-keysym 0x3f 1' 'notify-keysym 0x21 0' 'sync ks-overlap'
+await_events "$CLIENT_LOG" 'sync ks-overlap' 1 "ks-overlap synced"
+await_events "$LOCAL_LOG" 'keyboard-key code=53 state=pressed' 1 "overlapping '?' press observed"
+await_events "$LOCAL_LOG" 'keyboard-key code=2 state=released' 1 "overlapping '!' release observed"
+if (($(events "$LOCAL_LOG" 'keyboard-key code=42 state=released') != shift_rel_before)); then
+  echo "Shift was released prematurely while overlapping '?' was still held"
+  tail -n 20 "$LOCAL_LOG"
+  exit 1
+fi
+# Release '?' -> KEY_SLASH released and Shift finally released.
+send_rd 'notify-keysym 0x3f 0' 'sync ks-done'
+await_events "$CLIENT_LOG" 'sync ks-done' 1 "ks-done synced"
+await_events "$LOCAL_LOG" 'keyboard-key code=53 state=released' 1 "overlapping '?' release observed"
+await_events "$LOCAL_LOG" 'keyboard-key code=42 state=released' $((shift_rel_before + 1)) "Shift released after last shifted keysym"
+
+# Unmappable keysym (Greek alpha 0x07e1 on US layout) must be rejected cleanly.
+keys_before=$(events "$LOCAL_LOG" 'keyboard-key ')
+send_rd 'notify-keysym 0x07e1 1' 'notify-keysym 0x07e1 0' 'sync ks-unmappable'
+await_events "$CLIENT_LOG" 'sync ks-unmappable' 1 "ks-unmappable synced"
+if (($(events "$LOCAL_LOG" 'keyboard-key ') != keys_before)); then
+  echo "unmappable keysym unexpectedly emitted keyboard events"
+  tail -n 20 "$LOCAL_LOG"
+  exit 1
+fi
+
+# 6. Atomic EIS handoff: hold a legacy keycode (32 = 'd'), shifted keysym ('@' = 0x40 -> Shift 42 + KEY_2 3),
+#    and pointer button (273 = BTN_RIGHT), then call connect-eis -> all held legacy inputs release atomically!
+shift_rel_before_handoff=$(events "$LOCAL_LOG" 'keyboard-key code=42 state=released')
+send_rd 'notify-keycode 32 1' 'notify-keysym 0x40 1' 'notify-button 273 1' 'sync pre-handoff'
+await_events "$CLIENT_LOG" 'sync pre-handoff' 1 "pre-handoff synced"
+await_events "$LOCAL_LOG" 'keyboard-key code=32 state=pressed' 1 "held legacy keycode 32 observed"
+await_events "$LOCAL_LOG" 'keyboard-key code=3 state=pressed' 1 "held legacy keysym '@' (KEY_2) observed"
+await_events "$LOCAL_LOG" 'pointer-button code=273 state=pressed' 1 "held legacy button 273 observed"
+
+send_rd 'connect-eis'
+await_events "$CLIENT_LOG" 'eis-fd session=s10' 1 "s10 eis_fd"
+await_events "$LOCAL_LOG" 'keyboard-key code=32 state=released' 1 "legacy keycode 32 released atomically on EIS handoff"
+await_events "$LOCAL_LOG" 'keyboard-key code=3 state=released' 1 "legacy keysym '@' released atomically on EIS handoff"
+await_events "$LOCAL_LOG" 'keyboard-key code=42 state=released' $((shift_rel_before_handoff + 1)) "legacy Shift released atomically on EIS handoff"
+await_events "$LOCAL_LOG" 'pointer-button code=273 state=released' 1 "legacy button 273 released atomically on EIS handoff"
+await_events "$CLIENT_LOG" 'ei-connected session=s10' 1 "s10 ei connected"
+await_events "$CLIENT_LOG" 'ei-device-resumed session=s10' 3 "s10 ei devices resumed"
+
+# 7. Notify* sent AFTER connect-eis must be ignored cleanly while EIS continues to work!
+keys_post_eis=$(events "$LOCAL_LOG" 'keyboard-key ')
+btns_post_eis=$(events "$LOCAL_LOG" 'pointer-button ')
+motions_post_eis=$(events "$LOCAL_LOG" 'pointer-motion ')
+send_rd 'notify-keycode 33 1' 'notify-keysym 0x21 1' 'notify-button 272 1' 'notify-motion 20 20' 'sync post-eis-notify'
+await_events "$CLIENT_LOG" 'sync post-eis-notify' 1 "post-eis-notify synced"
+if (($(events "$LOCAL_LOG" 'keyboard-key ') != keys_post_eis)) \
+    || (($(events "$LOCAL_LOG" 'pointer-button ') != btns_post_eis)) \
+    || (($(events "$LOCAL_LOG" 'pointer-motion ') != motions_post_eis)); then
+  echo "Notify* after connect_eis was not ignored"
+  tail -n 20 "$LOCAL_LOG"
+  exit 1
+fi
+
+# EIS continues to deliver input after ignored post-EIS Notify*.
+send_rd 'ei-key 34 1' 'ei-key 34 0'
+await_events "$LOCAL_LOG" 'keyboard-key code=34 state=pressed' 1 "EIS key press works after ignored post-EIS Notify"
+await_events "$LOCAL_LOG" 'keyboard-key code=34 state=released' 1 "EIS key release works after ignored post-EIS Notify"
+
+send_rd 'close'
+await_events "$CLIENT_LOG" 'destroyed session=s10' 1 "s10 closed"
+
 send_rd 'quit'
 physical 'quit'
 wait "$COMP_PID"
 trap - EXIT
 
-echo "remote desktop bridge: consent, EI handoff, emergency stop, lock, layout change, persistence and IPC revocation passed"
+echo "remote desktop bridge: consent, legacy notify, atomic EIS handoff, emergency stop, lock, layout change, persistence and IPC revocation passed"

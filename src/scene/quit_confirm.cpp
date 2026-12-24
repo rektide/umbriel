@@ -8,6 +8,7 @@
 #include "scene/border_rect.h"
 #include "scene/color.h"
 #include "scene/text_buffer.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "wlr.h"
 
@@ -80,6 +81,9 @@ namespace umbriel {
     }
     if (EisInput* eis = m_server.eisInput()) {
       eis->releaseAll();
+    }
+    if (RemoteDesktop* remote = m_server.remoteDesktop()) {
+      remote->releaseAll();
     }
     m_kind = kind;
     render();

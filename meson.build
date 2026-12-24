@@ -883,6 +883,7 @@ pure_sources = files(
   'src/input/keyboard_layout.cpp',
   'src/input/keyboard_leds.cpp',
   'src/input/keyboard_state.cpp',
+  'src/input/keysym_map.cpp',
   'src/input/eis_geometry.cpp',
   'src/input/emulated_device.cpp',
   'src/input/input_capture_geometry.cpp',
