@@ -43,6 +43,48 @@ assert_no_log_since() {
   fi
 }
 
+wait_for_power() {
+  local name=$1 expected=$2
+  for _ in $(seq 40); do
+    if "$UMBRIEL" outputs --json | jq -e --arg name "$name" --argjson power "$expected" \
+      'any(.[]; .name == $name and .enabled and .powered == $power)' > /dev/null \
+      && "$UMBRIEL" color --json | jq -e --arg name "$name" --argjson power "$expected" \
+        'any(.outputs[]; .name == $name and .enabled == $power)' > /dev/null; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "expected $name logically enabled and physical power $expected: $("$UMBRIEL" outputs --json)"
+  return 1
+}
+
+wait_for_output() {
+  local expected=$1 actual=
+  for _ in $(seq 40); do
+    actual=$("$UMBRIEL" windows --json | jq -r 'if length > 0 and (.[0].workspace // "") != "" then .[0].output else "" end')
+    [[ $actual == "$expected" ]] && return 0
+    sleep 0.1
+  done
+  echo "expected output '$expected', got '$actual'"
+  return 1
+}
+
+wait_for_output_slot() {
+  local expected=$1 actual=
+  for _ in $(seq 40); do
+    actual=$("$UMBRIEL" windows --json | jq -r 'if length > 0 and (.[0].workspace // "") != "" then "\(.[0].output):\(.[0].workspace)" else "" end')
+    [[ $actual == "$expected" ]] && return 0
+    sleep 0.1
+  done
+  echo "expected output/workspace '$expected', got '$actual'"
+  return 1
+}
+
+bounce() {
+  "$UMBRIEL" output-destroy "$1" > /dev/null
+  "$UMBRIEL" output-create "$1" > /dev/null
+}
+
 # A DPMS keybind runs on the key press. Its release and the trailing modifier
 # change belong to that same input sequence, so neither may wake the outputs.
 mark=$(log_mark)
@@ -91,6 +133,77 @@ mark=$(log_mark)
 "$POINTER" 2560 720 move 20 20
 wait_for_log_since "$mark" "output 'HEADLESS-1': applied mode="
 wait_for_log_since "$mark" "output 'HEADLESS-2': applied mode="
+
+# Same-connector recreation must start dark, not enable briefly and turn off
+# again. Once evacuated, the window stays in the exact refuge workspace through
+# every pulse; only a successful wake makes its home eligible again.
+foot --title=dpms-bounce sh -c 'sleep 120' > /dev/null 2>&1 &
+wait_for_output 'HEADLESS-2'
+"$UMBRIEL" msg dpms-off HEADLESS-2 > /dev/null
+mark=$(log_mark)
+"$UMBRIEL" output-destroy HEADLESS-2 > /dev/null
+for _ in $(seq 40); do
+  refuge=$("$UMBRIEL" windows --json | jq -r 'if length > 0 and .[0].output != null then "\(.[0].output):\(.[0].workspace)" else "" end')
+  [[ $refuge == HEADLESS-1:* ]] && break
+  sleep 0.1
+done
+[[ $refuge == HEADLESS-1:* ]] || { echo "window was not evacuated: $refuge"; exit 1; }
+"$UMBRIEL" output-create HEADLESS-2 > /dev/null
+for pulse in 1 2 3; do
+  wait_for_power HEADLESS-2 false
+  wait_for_output_slot "$refuge"
+  "$POINTER" 2560 720 move "$((30 + pulse))" 30
+  wait_for_power HEADLESS-2 false
+  assert_no_log_since "$mark" "output 'HEADLESS-2': applied mode=" \
+    "remembered-off reconnect transiently enabled HEADLESS-2"
+  assert_no_log_since "$mark" 'restored .* displaced windows' \
+    "remembered-off reconnect restored displaced windows"
+  [[ $pulse == 3 ]] || bounce HEADLESS-2
+done
+"$UMBRIEL" msg dpms-on HEADLESS-2 > /dev/null
+wait_for_power HEADLESS-2 true
+wait_for_output 'HEADLESS-2'
+bounce HEADLESS-2
+wait_for_power HEADLESS-2 true
+wait_for_output 'HEADLESS-2'
+
+# Input during an HPD gap ends the global off request, including the absent
+# monitor's memory. It must return lit even though the other monitor is awake.
+"$UMBRIEL" msg dpms-off > /dev/null
+"$UMBRIEL" output-destroy HEADLESS-2 > /dev/null
+"$POINTER" 2560 720 move 40 40
+wait_for_power HEADLESS-1 true
+"$UMBRIEL" output-create HEADLESS-2 > /dev/null
+wait_for_power HEADLESS-2 true
+wait_for_output 'HEADLESS-2'
+
+# With every backend object gone, reconnects remain dark and cannot restore
+# windows. All-dark input still wakes both and recovers the original home.
+"$UMBRIEL" msg dpms-off > /dev/null
+"$UMBRIEL" output-destroy HEADLESS-1 > /dev/null
+"$UMBRIEL" output-destroy HEADLESS-2 > /dev/null
+wait_for_output_slot ''
+"$UMBRIEL" output-create HEADLESS-1 > /dev/null
+"$UMBRIEL" output-create HEADLESS-2 > /dev/null
+wait_for_power HEADLESS-1 false
+wait_for_power HEADLESS-2 false
+wait_for_output_slot ''
+"$POINTER" 2560 720 tap 30
+wait_for_power HEADLESS-1 true
+wait_for_power HEADLESS-2 true
+wait_for_output 'HEADLESS-2'
+
+# Bare dpms-on with no connected outputs clears dormant memory too, so later
+# reconnects start lit and restore their windows.
+"$UMBRIEL" msg dpms-off > /dev/null
+"$UMBRIEL" output-destroy HEADLESS-1 > /dev/null
+"$UMBRIEL" output-destroy HEADLESS-2 > /dev/null
+"$UMBRIEL" msg dpms-on > /dev/null
+"$UMBRIEL" output-create HEADLESS-1 > /dev/null
+"$UMBRIEL" output-create HEADLESS-2 > /dev/null
+wait_for_power HEADLESS-1 true
+wait_for_power HEADLESS-2 true
+wait_for_output 'HEADLESS-2'
 
 if ((failures > 0)); then
   exit 1
