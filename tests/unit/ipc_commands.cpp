@@ -94,6 +94,31 @@ namespace {
 
 } // namespace
 
+UMBRIEL_TEST(remoteDesktopPermissionsHumanOutputFormatsTableAndEscapesAppLabel) {
+  const auto* spec = umbriel::findIpcCommand("remote-desktop-permissions");
+  CHECK(spec != nullptr && spec->printHuman != nullptr);
+  if (spec == nullptr || spec->printHuman == nullptr) {
+    return;
+  }
+  CHECK_EQ(captureHumanOutput(*spec, nlohmann::json::array()), "");
+  const auto grants = nlohmann::json::array({
+      {{"id", "11111111111111111111111111111111"},
+       {"application", "voxl\n\x1B[31m"},
+       {"capabilities", 3},
+       {"persist_mode", 2}},
+      {{"id", "22222222222222222222222222222222"},
+       {"application", ""},
+       {"capabilities", 1},
+       {"persist_mode", 1}},
+  });
+  const auto text = captureHumanOutput(*spec, grants);
+  CHECK(text.contains("ID\tDEVICES\tLIFETIME\tAPPLICATION"));
+  CHECK(text.contains("11111111111111111111111111111111\tkeyboard,pointer\tpersistent\t"));
+  CHECK(text.contains("22222222222222222222222222222222\tkeyboard\tapplication\t\"\""));
+  CHECK(text.contains("\\n"));
+  CHECK(!text.contains('\x1B'));
+}
+
 UMBRIEL_TEST(globalShortcutHumanOutputShowsConflictsAndEscapesRequesterText) {
   const auto* spec = umbriel::findIpcCommand("global-shortcuts");
   CHECK(spec != nullptr && spec->printHuman != nullptr);

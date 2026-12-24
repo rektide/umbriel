@@ -15,6 +15,7 @@
 #include "overview/overview.h"
 #include "scene/hint_rect.h"
 #include "server/ipc.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -1585,6 +1586,9 @@ namespace umbriel {
     if (self->m_inputCapture != nullptr) {
       self->m_inputCapture->updateOutputs();
     }
+    if (self->m_remoteDesktop != nullptr) {
+      self->m_remoteDesktop->onOutputsChanged();
+    }
   }
 
   void Server::updateOutputManagerConfig() {
@@ -1592,6 +1596,9 @@ namespace umbriel {
     scheduleIpcOutputsEvent();
     if (m_inputCapture != nullptr && !m_deferOutputManagerConfig) {
       m_inputCapture->updateOutputs();
+    }
+    if (m_remoteDesktop != nullptr && !m_deferOutputManagerConfig) {
+      m_remoteDesktop->onOutputsChanged();
     }
     if (m_outputManager == nullptr || m_deferOutputManagerConfig) {
       return;

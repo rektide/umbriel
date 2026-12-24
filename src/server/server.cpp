@@ -41,6 +41,7 @@
 #include "server/overlays.h"
 #include "server/permissions.h"
 #include "server/pointer_devices.h"
+#include "server/remote_desktop.h"
 #include "server/shell_material.h"
 #include "server/switches.h"
 #include "server/syncobj_acquire_barrier.h"
@@ -136,6 +137,7 @@ namespace umbriel {
       // Resolved on first use: security-context metadata is attached after the client-created signal.
       std::optional<std::vector<std::string>> securityContextGlobals;
       std::optional<bool> advertiseScreenshots;
+      std::optional<bool> advertiseRemoteDesktop;
     };
 
     void onClientGlobalPolicyDestroy(wl_listener* listener, void* /*data*/) {
@@ -185,6 +187,12 @@ namespace umbriel {
           policy->advertiseScreenshots = ScreenshotProtocol::visible(*server, client);
         }
         return *policy->advertiseScreenshots;
+      }
+      if (interfaceName == "umbriel_remote_desktop_manager_v1") {
+        if (!policy->advertiseRemoteDesktop.has_value()) {
+          policy->advertiseRemoteDesktop = RemoteDesktop::visible(*server, client);
+        }
+        return *policy->advertiseRemoteDesktop;
       }
       if (const wlr_security_context_v1_state* context = server->clientSecurityContext(client);
           context != nullptr && !isAllowedSecurityContextGlobal(interfaceName)) {
@@ -327,6 +335,10 @@ namespace umbriel {
     }
   }
 
+  bool Server::hasActiveOrPendingRemoteDesktop() const {
+    return m_remoteDesktop != nullptr && m_remoteDesktop->hasActiveOrPending();
+  }
+
   bool Server::physicalInputDevice(const wlr_input_device* device) const {
     return device != nullptr
         && (m_eisInput == nullptr || !m_eisInput->ownsDevice(device))
@@ -346,7 +358,10 @@ namespace umbriel {
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
       }
-      if (self->m_permissions->captureApprovalPending()) {
+      if (self->m_remoteDesktop != nullptr) {
+        self->m_remoteDesktop->suspendForLockOrInactive();
+      }
+      if (self->m_permissions->captureApprovalPending() || self->m_permissions->remoteDesktopApprovalPending()) {
         self->m_permissions->dismissConfirmation();
       }
     }
@@ -768,6 +783,10 @@ namespace umbriel {
       m_globalShortcuts.reset();
       wl_display_flush_clients(m_display);
     }
+    if (m_remoteDesktop != nullptr) {
+      m_remoteDesktop.reset();
+      wl_display_flush_clients(m_display);
+    }
     m_inputCapture.reset();
     m_captureScaleProtocol.reset();
     m_outputRegionCaptureProtocol.reset();
@@ -1098,6 +1117,11 @@ namespace umbriel {
     });
     m_inputCapture->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelInputCapture(id); });
     m_inputCapture->setActiveChanged([this](bool active) { inputCaptureStateChanged(active); });
+    m_remoteDesktop = std::make_unique<RemoteDesktop>(*this);
+    m_remoteDesktop->setAuthorize([this](uint64_t id, RemoteDesktopPrompt prompt) {
+      m_permissions->requestRemoteDesktop(id, std::move(prompt));
+    });
+    m_remoteDesktop->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelRemoteDesktop(id); });
     m_globalShortcuts = std::make_unique<GlobalShortcuts>(*this);
     m_globalShortcuts->setAuthorize([this](auto id, auto application, const auto& bind) {
       m_permissions->requestGlobalShortcuts(id, application, bind);
@@ -1255,6 +1279,10 @@ namespace umbriel {
   void Server::stop() {
     m_stopping = true;
     m_permissions->failGlobalShortcuts();
+    if (m_remoteDesktop != nullptr) {
+      m_remoteDesktop->stopAllUnavailable();
+      wl_display_flush_clients(m_display);
+    }
     if (m_globalShortcuts != nullptr) {
       m_globalShortcuts->suspend();
       wl_display_flush_clients(m_display);

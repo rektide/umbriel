@@ -121,6 +121,7 @@ namespace umbriel {
   class Cursor;
   class EisInput;
   class InputCapture;
+  class RemoteDesktop;
   class GlobalShortcuts;
   class BackendManager;
   class DrmLeaseManager;
@@ -185,6 +186,8 @@ namespace umbriel {
     Xwayland* xwayland() const { return m_xwayland.get(); }
     EisInput* eisInput() const { return m_eisInput.get(); }
     InputCapture* inputCapture() const { return m_inputCapture.get(); }
+    RemoteDesktop* remoteDesktop() const { return m_remoteDesktop.get(); }
+    bool hasActiveOrPendingRemoteDesktop() const;
     GlobalShortcuts* globalShortcuts() const { return m_globalShortcuts.get(); }
     bool physicalInputDevice(const wlr_input_device* device) const;
     wlr_backend* backend() const { return m_backend; }
@@ -398,6 +401,8 @@ namespace umbriel {
     // keys commonly come from a device separate from held modifiers. An input
     // method's mirrored keyboard is not independent and is excluded.
     uint32_t keyboardModifiers(bool includeCaptured = false) const;
+    // Modifier mask across physical (non-virtual, non-EIS) keyboards only.
+    uint32_t physicalKeyboardModifiers() const;
     bool keyboardShortcutsInhibited() const;
     bool toggleKeyboardShortcutsInhibit();
     // Reconcile existing client inhibitors after a window's rule or the user's override changes.
@@ -871,6 +876,7 @@ namespace umbriel {
     std::unique_ptr<Xwayland> m_xwayland;
     std::unique_ptr<EisInput> m_eisInput;
     std::unique_ptr<InputCapture> m_inputCapture;
+    std::unique_ptr<RemoteDesktop> m_remoteDesktop;
     std::unique_ptr<GlobalShortcuts> m_globalShortcuts;
     uint32_t m_inputCaptureCapabilities = 0;
     wl_event_source* m_backgroundFrameTimer = nullptr;

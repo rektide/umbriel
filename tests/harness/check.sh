@@ -147,7 +147,7 @@ BINARY=$(realpath "$BINARY")
 BINARY_DIR=$(dirname "$BINARY")
 
 # Checks drive harness-only IPC commands, which only a build with the harness option has.
-if ! "$BINARY" --help 2>/dev/null | grep -qw settle; then
+if ! "$BINARY" --help 2>/dev/null | grep -w settle > /dev/null; then
   echo "check: '$BINARY' lacks the harness IPC commands; configure it with -Dharness=enabled" >&2
   exit 1
 fi
@@ -197,6 +197,8 @@ export UMBRIEL_OUTPUT_MANAGEMENT_CLIENT="$CLIENT_DIR/output-management-client"
 export UMBRIEL_PIXEL_PROBE="$CLIENT_DIR/pixel-probe"
 export UMBRIEL_CAPTURE_CLIENT="$CLIENT_DIR/capture-client"
 export UMBRIEL_GLOBAL_SHORTCUTS_CLIENT="$CLIENT_DIR/global-shortcuts-client"
+export UMBRIEL_REMOTE_DESKTOP_CLIENT="$CLIENT_DIR/remote-desktop-client"
+export UMBRIEL_INPUT_CAPTURE_COMPOSITOR="$CLIENT_DIR/input-capture-compositor"
 export UMBRIEL_HARNESS_LIB="$HARNESS_DIR/lib.sh"
 export UMBRIEL=$BINARY
 

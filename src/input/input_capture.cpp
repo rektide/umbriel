@@ -978,7 +978,7 @@ namespace umbriel {
       }
       return true;
     }
-    if (!canActivate) {
+    if (!canActivate || m_impl->server.hasActiveOrPendingRemoteDesktop()) {
       return false;
     }
     Impl::Session* chosen = nullptr;

@@ -1132,6 +1132,13 @@ namespace umbriel {
 
   void Cursor::handleButton(void* data) {
     auto* event = static_cast<wlr_pointer_button_event*>(data);
+    if (!m_server->physicalInputDevice(&event->pointer->base) && m_server->permissions().blocksVirtualKeyboard()) {
+      if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+        m_server->pendingReleases().forgetPress(&event->pointer->base, event->button);
+        std::erase(m_swallowedButtons, event->button);
+      }
+      return;
+    }
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
       if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
@@ -1164,6 +1171,7 @@ namespace umbriel {
   bool Cursor::canCaptureInput() const {
     // Keep input local for the entire overview, including idle periods between interactions.
     return readyForCapture()
+        && !m_server->hasActiveOrPendingRemoteDesktop()
         && m_activeConstraint == nullptr
         && !m_server->gestures()->movingContent()
         && (m_server->overview() == nullptr || !m_server->overview()->active())

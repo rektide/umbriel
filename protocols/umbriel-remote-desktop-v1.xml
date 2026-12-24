@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="umbriel_remote_desktop_v1">
+  <copyright>
+    Copyright 2026 Umbriel Authors
+    SPDX-License-Identifier: MIT
+  </copyright>
+  <description summary="compositor-controlled portal remote desktop input">
+    Private bridge for the RemoteDesktop portal backend. Creating a session
+    grants no access. Input control covers the whole desktop and requires
+    compositor-owned physical approval; application labels are untrusted.
+    All monitor coordinates use signed logical desktop units.
+  </description>
+
+  <interface name="umbriel_remote_desktop_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="create_session">
+      <arg name="session" type="new_id" interface="umbriel_remote_desktop_session_v1"/>
+    </request>
+    <request name="expire_scope">
+      <description summary="expire application-lifetime remembered grants">
+        The portal forwards the disappearance of the requesting application's
+        D-Bus peer. This expires only mode-one grants bound to this bridge
+        client and application instance; durable grants are unaffected.
+      </description>
+      <arg name="application_instance" type="string"/>
+    </request>
+  </interface>
+
+  <interface name="umbriel_remote_desktop_session_v1" version="1">
+    <description summary="one permission-scoped remote desktop input session">
+      Nonzero serials are local to a session; at most one operation may be
+      outstanding. Prepare reserves consent without activating devices or
+      committing a credential; commit activates the session and optionally
+      issues a grant before started. Connect_eis hands off a single per-session
+      EI sender descriptor and disables legacy notify requests atomically.
+      Destroying the object cancels review, discards prepared state, or stops
+      live input immediately.
+    </description>
+
+    <enum name="status">
+      <entry name="success" value="0"/>
+      <entry name="cancelled" value="1"/>
+      <entry name="failed" value="2"/>
+    </enum>
+
+    <enum name="reason">
+      <entry name="invalid_state" value="1"/>
+      <entry name="unavailable" value="2"/>
+      <entry name="denied" value="3"/>
+      <entry name="revoked" value="4"/>
+      <entry name="locked_or_inactive" value="5"/>
+      <entry name="layout_changed" value="6"/>
+      <entry name="transport" value="7"/>
+      <entry name="emergency_stop" value="8"/>
+    </enum>
+
+    <enum name="device">
+      <entry name="keyboard" value="1"/>
+      <entry name="pointer" value="2"/>
+    </enum>
+
+    <enum name="axis">
+      <entry name="vertical" value="0"/>
+      <entry name="horizontal" value="1"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="set_persistence">
+      <description summary="request remembered input permission before prepare">
+        Mode 0 requests a single session, 1 lasts for the application instance
+        within this bridge client, and 2 lasts until revoked. The credential is
+        an opaque compositor grant, never the public portal restore token.
+        Valid at most once before prepare.
+      </description>
+      <arg name="persist_mode" type="uint"/>
+      <arg name="credential" type="string"/>
+      <arg name="application_instance" type="string"/>
+    </request>
+
+    <request name="add_monitor">
+      <description summary="declare a fixed selected monitor snapshot before prepare">
+        Added in stream order. The output must be a live enabled output whose
+        connector name equals mapping_id and whose logical box matches (x, y,
+        width, height). Empty monitor list means input-only control.
+      </description>
+      <arg name="output" type="object" interface="wl_output"/>
+      <arg name="mapping_id" type="string"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
+
+    <request name="prepare">
+      <arg name="serial" type="uint"/>
+      <arg name="application" type="string"/>
+      <arg name="devices" type="uint"/>
+    </request>
+
+    <request name="commit">
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="connect_eis">
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="motion">
+      <arg name="dx" type="fixed"/>
+      <arg name="dy" type="fixed"/>
+    </request>
+
+    <request name="motion_absolute">
+      <arg name="monitor_index" type="uint"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+    </request>
+
+    <request name="button">
+      <arg name="code" type="uint"/>
+      <arg name="state" type="uint"/>
+    </request>
+
+    <request name="axis">
+      <arg name="dx" type="fixed"/>
+      <arg name="dy" type="fixed"/>
+      <arg name="finish" type="uint"/>
+    </request>
+
+    <request name="axis_discrete">
+      <arg name="axis" type="uint"/>
+      <arg name="steps" type="int"/>
+    </request>
+
+    <request name="keycode">
+      <arg name="code" type="uint"/>
+      <arg name="state" type="uint"/>
+    </request>
+
+    <request name="keysym">
+      <arg name="symbol" type="uint"/>
+      <arg name="state" type="uint"/>
+    </request>
+
+    <event name="prepared">
+      <arg name="serial" type="uint"/>
+      <arg name="status" type="uint"/>
+      <arg name="devices" type="uint"/>
+    </event>
+
+    <event name="grant">
+      <description summary="remembered input grant emitted immediately before started">
+        Emitted before started with the commit serial when a remembered grant
+        is issued or rotated. The credential must be kept private in the
+        backend's restore_data payload.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="persist_mode" type="uint"/>
+      <arg name="credential" type="string"/>
+    </event>
+
+    <event name="started">
+      <arg name="serial" type="uint"/>
+      <arg name="status" type="uint"/>
+      <arg name="devices" type="uint"/>
+    </event>
+
+    <event name="eis_fd">
+      <arg name="serial" type="uint"/>
+      <arg name="fd" type="fd"/>
+    </event>
+
+    <event name="failed">
+      <arg name="serial" type="uint"/>
+      <arg name="reason" type="uint"/>
+    </event>
+
+    <event name="closed">
+      <arg name="reason" type="uint"/>
+    </event>
+  </interface>
+</protocol>

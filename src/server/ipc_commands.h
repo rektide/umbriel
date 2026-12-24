@@ -28,6 +28,8 @@ namespace umbriel {
     static nlohmann::json keyboardLayouts(Server& server, IpcArgs args);
     static nlohmann::json inputCapturePermissions(Server& server, IpcArgs args);
     static nlohmann::json inputCaptureRevoke(Server& server, IpcArgs args);
+    static nlohmann::json remoteDesktopPermissions(Server& server, IpcArgs args);
+    static nlohmann::json remoteDesktopRevoke(Server& server, IpcArgs args);
     static nlohmann::json globalShortcuts(Server& server, IpcArgs args);
     static nlohmann::json globalShortcutsConfigure(Server& server, IpcArgs args);
     static nlohmann::json globalShortcutsRevoke(Server& server, IpcArgs args);

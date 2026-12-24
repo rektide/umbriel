@@ -1038,6 +1038,32 @@ namespace umbriel {
     }
   }
 
+  void EisInput::releaseAll() {
+    for (const auto& client : m_impl->xwaylandClients) {
+      for (const auto& device : client->devices) {
+        const bool emulating = device->emulating;
+        device->release(m_impl->shuttingDown);
+        device->emulating = emulating;
+      }
+    }
+    auto portals = m_impl->portalEndpoints;
+    for (const auto& portal : portals) {
+      if (portal->closed || portal->client == nullptr) {
+        continue;
+      }
+      ++portal->guardDepth;
+      for (const auto& device : portal->client->devices) {
+        const bool emulating = device->emulating;
+        device->release(m_impl->shuttingDown);
+        device->emulating = emulating;
+      }
+      --portal->guardDepth;
+      if (portal->guardDepth == 0 && portal->closed) {
+        portal->finishTeardown();
+      }
+    }
+  }
+
   void EisInput::setSessionLocked(bool locked) {
     if (m_impl->locked == locked) {
       return;

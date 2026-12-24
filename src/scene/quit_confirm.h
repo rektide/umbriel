@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct wlr_scene_tree;
 struct wlr_box;
@@ -14,6 +15,15 @@ struct wlr_output;
 
 namespace umbriel {
   class Server;
+
+  struct RemoteDesktopPrompt {
+    std::string application;
+    uint32_t devices = 0;
+    std::vector<std::string> monitors;
+    uint32_t persistMode = 0;
+    bool restoredInput = false;
+    bool canRemember = false;
+  };
 
   // Modal confirmation panel. Rendering only: key and button handling live in
   // Keyboard::handleKey and Cursor::handleButton.
@@ -25,6 +35,7 @@ namespace umbriel {
       InputEmulation,
       InputCapture,
       GlobalShortcuts,
+      RemoteDesktop,
     };
 
     QuitConfirm(Server& server, wlr_scene_tree* parent);
@@ -36,6 +47,7 @@ namespace umbriel {
     void show(Kind kind);
     void showInputEmulation(std::string_view application);
     void showInputCapture(std::string_view application, uint32_t persistMode);
+    void showRemoteDesktop(RemoteDesktopPrompt prompt);
     void showGlobalShortcuts(
         std::string_view application, std::span<const GlobalShortcutRegistration> shortcuts, bool editing = false
     );
@@ -49,6 +61,12 @@ namespace umbriel {
     Kind kind() const { return m_kind; }
     bool canRememberInputCapture() const {
       return m_kind == Kind::InputCapture && (m_inputCapturePersistMode == 1 || m_inputCapturePersistMode == 2);
+    }
+    bool canRememberRemoteDesktop() const {
+      return m_kind == Kind::RemoteDesktop
+          && !m_remoteDesktop.restoredInput
+          && m_remoteDesktop.canRemember
+          && (m_remoteDesktop.persistMode == 1 || m_remoteDesktop.persistMode == 2);
     }
     // Re-renders if visible (output add/remove/scale change). Returns true when the dialog no longer fits anywhere and
     // disappeared.
@@ -66,6 +84,7 @@ namespace umbriel {
     Kind m_kind = Kind::SessionQuit;
     std::string m_application;
     uint32_t m_inputCapturePersistMode = 0;
+    RemoteDesktopPrompt m_remoteDesktop;
     std::vector<GlobalShortcutRegistration> m_shortcuts;
     std::optional<ShortcutApprovalLayout> m_shortcutLayout;
     size_t m_shortcutPage = 0;

@@ -8,6 +8,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "server/overlays.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -42,7 +43,10 @@ namespace umbriel {
     if (m_inputCapture != nullptr) {
       m_inputCapture->suspend();
     }
-    if (m_permissions->captureApprovalPending()) {
+    if (m_remoteDesktop != nullptr) {
+      m_remoteDesktop->suspendForLockOrInactive();
+    }
+    if (m_permissions->captureApprovalPending() || m_permissions->remoteDesktopApprovalPending()) {
       m_permissions->dismissConfirmation();
     }
 
@@ -69,6 +73,9 @@ namespace umbriel {
       m_permissions->dismissConfirmation();
       if (m_inputCapture != nullptr) {
         m_inputCapture->suspend();
+      }
+      if (m_remoteDesktop != nullptr) {
+        m_remoteDesktop->suspendForLockOrInactive();
       }
       if (m_globalShortcuts != nullptr) {
         m_globalShortcuts->suspend();

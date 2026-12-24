@@ -509,6 +509,8 @@ UMBRIEL_TEST(ipcCommandsCompleteTheirOwnSurface) {
   CHECK_EQ(complete({"input-capture-revoke", ""}), std::vector<std::string>{"all"});
   // The dispatch strips the JSON flags before reading arguments, so they do not shift the argument position.
   CHECK_EQ(complete({"input-capture-revoke", "--json", ""}), std::vector<std::string>{"all"});
+  CHECK_EQ(complete({"remote-desktop-revoke", ""}), std::vector<std::string>{"all"});
+  CHECK_EQ(complete({"remote-desktop-revoke", "--json", ""}), std::vector<std::string>{"all"});
   // `config unset` takes `--all` beside `key`; a dash-prefixed choice completes with the flags.
   CHECK(contains(complete({"config", "unset", "-"}), "--all"));
 

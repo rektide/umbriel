@@ -14,6 +14,7 @@
 #include "overview/overview.h"
 #include "server/keyboards.h"
 #include "server/overlays.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "wlr.h"
 
@@ -329,6 +330,26 @@ namespace umbriel {
         event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? m_pressedKeycodes.insert(event->keycode).second : false;
     if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
       m_pressedKeycodes.erase(event->keycode);
+    }
+    // Physical Ctrl+Alt+Escape stops all pending and live RemoteDesktop control
+    // immediately, ahead of shortcut inhibition, keybinds, and global shortcuts.
+    if (!m_virtual && m_server->hasActiveOrPendingRemoteDesktop()) {
+      const uint32_t physicalMods = m_server->physicalKeyboardModifiers();
+      if ((physicalMods & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) {
+        const xkb_keysym_t* emergencySyms = nullptr;
+        const int emergencyNsyms = xkb_state_key_get_syms(m_keyboard->xkb_state, event->keycode + 8, &emergencySyms);
+        const bool isEscape = std::ranges::any_of(
+            std::span(emergencySyms, emergencyNsyms > 0 ? static_cast<size_t>(emergencyNsyms) : 0),
+            [](xkb_keysym_t sym) { return sym == XKB_KEY_Escape; }
+        );
+        if (isEscape && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+          cancelRepeat();
+          m_server->cancelModifierTap();
+          m_server->remoteDesktop()->stopAllEmergency();
+          m_consumedKeycodes.insert(event->keycode);
+          return;
+        }
+      }
     }
     bool shortcutConsumed = false;
     if (GlobalShortcuts* shortcuts = m_server->globalShortcuts()) {

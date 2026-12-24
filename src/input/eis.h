@@ -107,6 +107,7 @@ namespace umbriel {
     void applyConfig();
     void updateOutputs();
     void updateModifiers(const wlr_keyboard_modifiers& modifiers);
+    void releaseAll();
     void setSessionLocked(bool locked);
 
   private:

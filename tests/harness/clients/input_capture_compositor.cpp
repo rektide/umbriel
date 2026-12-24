@@ -137,6 +137,17 @@ namespace {
             m_server.inputCapture() != nullptr && m_server.inputCapture()->active(), m_server.cursor()->wlr()->x,
             m_server.cursor()->wlr()->y
         );
+      } else if (action == "rd-status") {
+        const auto* confirmation = m_server.overlays().confirmation();
+        const bool rdConfirm = confirmation != nullptr
+            && confirmation->visible()
+            && confirmation->kind() == umbriel::QuitConfirm::Kind::RemoteDesktop;
+        std::println(
+            "rd-status confirmation={:d} rd_confirm={:d} rd_active={:d} capture_active={:d} x={:.3f} y={:.3f}",
+            confirmation != nullptr && confirmation->visible(), rdConfirm, m_server.hasActiveOrPendingRemoteDesktop(),
+            m_server.inputCapture() != nullptr && m_server.inputCapture()->active(), m_server.cursor()->wlr()->x,
+            m_server.cursor()->wlr()->y
+        );
       } else if (action == "output-mode") {
         int width = 0;
         int height = 0;

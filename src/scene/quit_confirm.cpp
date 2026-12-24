@@ -1,6 +1,7 @@
 #include "scene/quit_confirm.h"
 
 #include "config/config.h"
+#include "input/eis.h"
 #include "input/global_shortcuts_controller.h"
 #include "input/input_capture.h"
 #include "output/output.h"
@@ -23,6 +24,44 @@ namespace {
   constexpr int kDefaultMaxWidth = 800;
   constexpr int kAbsMaxWidth = 960;
   constexpr int kMargin = 24;
+  constexpr size_t kMaxUntrustedLabelLength = 64;
+
+  std::string sanitizeLabel(std::string_view raw, bool truncate) {
+    std::string out;
+    out.reserve(std::min(raw.size(), kMaxUntrustedLabelLength + 3));
+    for (const unsigned char character : raw) {
+      if (truncate && out.size() >= kMaxUntrustedLabelLength) {
+        out += "...";
+        break;
+      }
+      out += character >= 32 && character < 127 ? static_cast<char>(character) : '?';
+    }
+    return out;
+  }
+
+  std::string_view remoteDesktopDevicePhrase(uint32_t devices) {
+    if ((devices & 3U) == 3U) {
+      return "keyboard and pointer";
+    }
+    if ((devices & 1U) != 0) {
+      return "keyboard";
+    }
+    if ((devices & 2U) != 0) {
+      return "pointer";
+    }
+    return "input";
+  }
+
+  std::string formatMonitorList(const std::vector<std::string>& monitors) {
+    std::string list;
+    for (const std::string& name : monitors) {
+      if (!list.empty()) {
+        list += ", ";
+      }
+      list += sanitizeLabel(name, false);
+    }
+    return list;
+  }
 
 } // namespace
 
@@ -39,6 +78,9 @@ namespace umbriel {
     if (InputCapture* capture = m_server.inputCapture(); capture != nullptr && capture->active()) {
       capture->suspend();
     }
+    if (EisInput* eis = m_server.eisInput()) {
+      eis->releaseAll();
+    }
     m_kind = kind;
     render();
   }
@@ -52,6 +94,11 @@ namespace umbriel {
     m_application = application;
     m_inputCapturePersistMode = persistMode;
     show(Kind::InputCapture);
+  }
+
+  void QuitConfirm::showRemoteDesktop(RemoteDesktopPrompt prompt) {
+    m_remoteDesktop = std::move(prompt);
+    show(Kind::RemoteDesktop);
   }
 
   void QuitConfirm::showGlobalShortcuts(
@@ -120,6 +167,7 @@ namespace umbriel {
     m_shortcutLayout.reset();
     m_shortcutPage = 0;
     m_shortcutOutput = nullptr;
+    m_remoteDesktop = {};
   }
 
   bool QuitConfirm::relayout() {
@@ -167,9 +215,11 @@ namespace umbriel {
     const std::string textColor = rgbaHex(colors.textPrimary);
 
     const std::string_view heading = m_kind == Kind::InputCapture ? "Allow input capture?"
-        : m_kind == Kind::InputEmulation                          ? "Allow desktop control?"
-        : m_kind == Kind::SessionQuit                             ? "Quit Umbriel?"
-                                                                  : "Allow screencast target changes?";
+        : m_kind == Kind::RemoteDesktop
+        ? (m_remoteDesktop.restoredInput ? "Allow screen sharing?" : "Allow remote desktop control?")
+        : m_kind == Kind::InputEmulation ? "Allow desktop control?"
+        : m_kind == Kind::SessionQuit    ? "Quit Umbriel?"
+                                         : "Allow screencast target changes?";
     std::string_view captureChoices = "Enter allows this capture session.\n"
                                       "Any other key or click denies it.";
     if (m_inputCapturePersistMode == 1) {
@@ -181,28 +231,80 @@ namespace umbriel {
                        "R remembers approval until you revoke it.\n"
                        "Any other key or click denies it.";
     }
-    const std::string detail = m_kind == Kind::InputCapture
-        ? std::format(
-              "A client requesting capture for '{}' wants to send your input to another application.\n"
-              "The application label is supplied by the requester.\n\n"
-              "{}\n\n"
-              "Press Ctrl+Alt+Escape to stop capture and restore local control.",
-              m_application, captureChoices
-          )
-        : m_kind == Kind::InputEmulation
-        ? std::format(
-              "An X11 application claiming to be '{}' wants to control your pointer and keyboard.\n"
-              "Enter allows it for this Umbriel session; Escape denies it.",
-              m_application
-          )
-        : m_kind == Kind::SessionQuit
-        ? "Enter confirms; any other key or click cancels"
-        : "This can reveal another window or screen. Enter confirms; any other key or click cancels";
+    std::string detail;
+    if (m_kind == Kind::RemoteDesktop) {
+      const std::string sanitizedApp = sanitizeLabel(m_remoteDesktop.application, true);
+      const std::string_view appLabel = sanitizedApp.empty() ? "unidentified application" : sanitizedApp;
+      const std::string_view devicePhrase = remoteDesktopDevicePhrase(m_remoteDesktop.devices);
+      if (m_remoteDesktop.restoredInput) {
+        const std::string monitorList = formatMonitorList(m_remoteDesktop.monitors);
+        detail = std::format(
+            "Share {} with '{}'?\n"
+            "Remembered {} control covers the entire desktop.\n"
+            "The application label is supplied by the requester.\n\n"
+            "Enter approves this screen share and renews remembered control.\n"
+            "Any other key or click denies it.\n\n"
+            "Ctrl+Alt+Esc stops control.",
+            monitorList, appLabel, devicePhrase
+        );
+      } else {
+        const std::string shareLine = m_remoteDesktop.monitors.empty()
+            ? "No screen is shared."
+            : std::format("Sharing {} only.", formatMonitorList(m_remoteDesktop.monitors));
+        std::string_view choices = "Enter allows this session.\n"
+                                   "Any other key or click denies it.";
+        if (canRememberRemoteDesktop()) {
+          if (m_remoteDesktop.persistMode == 1) {
+            choices = m_remoteDesktop.monitors.empty()
+                ? "Enter allows once.\n"
+                  "R remembers control while the application runs.\n"
+                  "Any other key or click denies it."
+                : "Enter allows once.\n"
+                  "R remembers control only while the application runs.\n"
+                  "Any other key or click denies it.";
+          } else if (m_remoteDesktop.persistMode == 2) {
+            choices = m_remoteDesktop.monitors.empty()
+                ? "Enter allows once.\n"
+                  "R remembers control until you revoke it.\n"
+                  "Any other key or click denies it."
+                : "Enter allows once.\n"
+                  "R remembers control only until you revoke it.\n"
+                  "Any other key or click denies it.";
+          }
+        }
+        detail = std::format(
+            "Allow '{}' to use the {} on the entire desktop?\n"
+            "{}\n"
+            "The application label is supplied by the requester.\n\n"
+            "{}\n\n"
+            "Ctrl+Alt+Esc stops control.",
+            appLabel, devicePhrase, shareLine, choices
+        );
+      }
+    } else if (m_kind == Kind::InputCapture) {
+      detail = std::format(
+          "A client requesting capture for '{}' wants to send your input to another application.\n"
+          "The application label is supplied by the requester.\n\n"
+          "{}\n\n"
+          "Press Ctrl+Alt+Escape to stop capture and restore local control.",
+          m_application, captureChoices
+      );
+    } else if (m_kind == Kind::InputEmulation) {
+      detail = std::format(
+          "An X11 application claiming to be '{}' wants to control your pointer and keyboard.\n"
+          "Enter allows it for this Umbriel session; Escape denies it.",
+          m_application
+      );
+    } else if (m_kind == Kind::SessionQuit) {
+      detail = "Enter confirms; any other key or click cancels";
+    } else {
+      detail = "This can reveal another window or screen. Enter confirms; any other key or click cancels";
+    }
+    const bool spaced = m_kind == Kind::InputCapture || m_kind == Kind::RemoteDesktop;
     std::string markup =
         std::format("<span size='14pt' weight='bold' foreground='{}'>{}</span>", headingColor, heading);
     markup += std::format(
-        "{}<span foreground='{}'>{}</span>", m_kind == Kind::InputCapture ? "\n\n" : "\n", textColor,
-        escapeMarkup(detail)
+        "{}<span foreground='{}'>{}</span>", spaced ? "\n\n" : "\n", textColor, escapeMarkup(detail)
     );
     TextBufferResult rendered = renderTextBuffer({
         .markup = std::move(markup),
