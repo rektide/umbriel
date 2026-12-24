@@ -63,6 +63,42 @@ Install matching versions of Umbriel and the portal backend. The portal frontend
 
 For Deskflow with multiple monitors, use version 1.27 or newer. Deskflow 1.26 can submit duplicate barrier IDs and fail to arm capture.
 
+## Remote desktop
+
+Umbriel and a matching `xdg-desktop-portal-umbriel` support version 2 of `org.freedesktop.portal.RemoteDesktop`. Unlike [X11 desktop input](#x11-desktop-input) (XTest for X11 apps) and [Input capture](#input-capture) (which exports local input outward and never injects), RemoteDesktop lets an authorized application inject desktop-wide keyboard and pointer input into Umbriel, either input-only or combined with fixed whole-monitor `ScreenCast` streams.
+
+| Feature                                               | Support                                                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Desktop-wide keyboard                                 | Supported, device type `1`                                                                        |
+| Desktop-wide pointer (relative, absolute, buttons, scroll) | Supported, device type `2`                                                                   |
+| Keyboard and pointer together                         | Supported, device mask `3`                                                                        |
+| `ConnectToEIS` (libei sender)                         | Supported, once per started session; absolute pointer regions carry connector `mapping_id`        |
+| Legacy `Notify*` keyboard and pointer methods         | Supported before `ConnectToEIS` handoff                                                           |
+| Combined `RemoteDesktop` + `ScreenCast`               | Supported for fixed whole monitors only; no windows, regions, or changeable targets               |
+| Permission approval                                   | Physical keyboard approval required; combined sessions always prompt for monitors and confirm     |
+| Permission persistence and restore tokens             | Optional explicit approval (`persist_mode` 1 or 2) for input-only restore                         |
+| Clipboard sharing                                     | Not supported                                                                                     |
+| Touchscreen input                                     | Not supported                                                                                     |
+
+When an application starts a remote desktop session, Umbriel displays its own permission panel. Press **Enter** on a backend keyboard to allow that session once. When the application requests persistence, press **R** to remember input permission for the lifetime shown in the prompt: while the application runs, or until revoked. Any other non-modifier physical key or pointer click denies it. Held Enter, Wayland virtual keyboards, XTest, and already-authorized EI devices cannot approve or remember remote control. The displayed application label is supplied by the requester and is never verified; names alone never restore permission.
+
+Input-only sessions can restore a remembered grant without prompting by supplying the portal restore token. Combined `RemoteDesktop` + `ScreenCast` sessions always open the monitor picker and require physical confirmation, even when an input restore token is present. To target a headless or dedicated monitor, create one beforehand with [Virtual outputs](outputs.md#virtual-outputs).
+
+Once `ConnectToEIS` is called on a started session, Umbriel releases any held legacy `Notify*` keys or buttons and accepts input exclusively over that EI connection. Press **Ctrl+Alt+Escape** on a physical keyboard at any time to stop active or pending remote desktop control immediately and release all held keys and buttons. Session locking, VT/session deactivation, `Session.Close`, application or portal disconnect, and resizing, transforming, or unplugging a monitor selected by a combined session also close remote control.
+
+Inspect and revoke remembered grants (and stop active sessions) with:
+
+```sh
+umbriel remote-desktop-permissions
+umbriel remote-desktop-permissions --json
+umbriel remote-desktop-revoke <id>
+umbriel remote-desktop-revoke all
+```
+
+`remote-desktop-revoke <id>` forgets that grant and closes any live sessions using it; `remote-desktop-revoke all` forgets every grant and stops all active and pending remote desktop sessions, including one-time sessions. Durable grants are stored privately in `$XDG_STATE_HOME/umbriel/remote-desktop-permissions.json`, defaulting to `~/.local/state/umbriel/remote-desktop-permissions.json`. Permission listings never expose restore tokens or stored credentials.
+
+Install matching versions of Umbriel and `xdg-desktop-portal-umbriel`. Both `RemoteDesktop` and `ScreenCast` must be routed to `umbriel` in `portals.conf` for combined sessions to work.
+
 ## Global shortcut approval
 
 Umbriel's private global-shortcut bridge asks for approval before registering new shortcut IDs. The requesting application's label is unverified. Review the displayed shortcut IDs, descriptions, candidate chords, and any conflicts. Long requests span multiple pages within the current output's usable area.
@@ -95,7 +131,7 @@ A sandbox engine can create a restricted Wayland connection and label it with th
 Restricted clients retain the protocols needed for ordinary windows, rendering, focused input, clipboard use, output discovery, idle inhibition, and activation. Umbriel withholds compositor-wide authority, including:
 
 - Screen and window capture
-- Direct access to the input-capture and global-shortcut bridges
+- Direct access to the input-capture, remote-desktop, and global-shortcut bridges
 - Virtual input and input-method ownership
 - Clipboard-manager access
 - Layer shell and session locking
