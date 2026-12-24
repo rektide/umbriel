@@ -1116,20 +1116,25 @@ namespace umbriel {
       wl_signal_add(&m_session->events.active, &m_sessionActive);
     }
 
+    // Construct the EIS seat service unconditionally so portal injection and virtual-device
+    // classification work even on Wayland-only sessions or when Xwayland fails to start.
+    m_eisInput = std::make_unique<EisInput>(*this);
+    m_eisInput->setAuthenticate([this](pid_t peer) {
+      return m_xwayland != nullptr && m_xwayland->authenticateInputPeer(peer);
+    });
+    m_eisInput->setAuthorize([this](uint64_t id, std::string_view name) {
+      m_permissions->requestInputEmulation(id, name);
+    });
+    m_eisInput->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelInputEmulation(id); });
+
     // Create the Xwayland server before session services and autostart so X11
     // applications can connect. It starts lazily: the X display socket exists
     // now, and Xwayland itself spawns when the first X client connects.
     if (config().general.xwayland) {
-      m_eisInput = std::make_unique<EisInput>(*this);
-      m_eisInput->setAuthenticate([this](pid_t peer) {
-        return m_xwayland != nullptr && m_xwayland->authenticateInputPeer(peer);
-      });
-      m_eisInput->setAuthorize([this](uint64_t id, std::string_view name) {
-        m_permissions->requestInputEmulation(id, name);
-      });
-      m_eisInput->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelInputEmulation(id); });
       m_xwayland = std::make_unique<Xwayland>(*this);
-      if (m_xwayland->available() && m_xwayland->setInputSocket(m_eisInput->socketFd())) {
+      if (m_xwayland->available()
+          && m_eisInput->startXwaylandTransport()
+          && m_xwayland->setInputSocket(m_eisInput->socketFd())) {
         setenv("DISPLAY", m_xwayland->displayName(), 1);
       } else {
         // A creation failure already logged itself in the Xwayland constructor; only this branch is otherwise silent.
@@ -1137,7 +1142,7 @@ namespace umbriel {
           kLog.error("Xwayland could not expose its EIS input socket; X11 applications will not work");
         }
         m_xwayland.reset();
-        m_eisInput.reset();
+        m_eisInput->stopXwaylandTransport();
       }
     }
 
