@@ -47,6 +47,7 @@ unit_tests = [
   ['input-capture-geometry', ['unit/input_capture_geometry.cpp'], []],
   ['input-capture-permissions', ['unit/input_capture_permissions.cpp'], [umbriel_core_dep]],
   ['remote-desktop-permissions', ['unit/remote_desktop_permissions.cpp'], []],
+  ['remote-desktop-prompt', ['unit/remote_desktop_prompt.cpp'], [umbriel_core_dep]],
   ['eis-geometry', ['unit/eis_geometry.cpp'], []],
   ['eis-portal', ['unit/eis_portal.cpp'], [umbriel_core_dep, wayland_server_dep, dependency('libei-1.0', version: '>=1.3')]],
   ['eis-socket', ['unit/eis_socket.cpp'], [umbriel_core_dep, wayland_server_dep]],

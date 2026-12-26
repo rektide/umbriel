@@ -25,6 +25,14 @@ namespace umbriel {
     bool canRemember = false;
   };
 
+  struct RemoteDesktopPromptText {
+    std::string heading;
+    std::string detail;
+  };
+
+  bool canRememberRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt);
+  RemoteDesktopPromptText formatRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt);
+
   // Modal confirmation panel. Rendering only: key and button handling live in
   // Keyboard::handleKey and Cursor::handleButton.
   class QuitConfirm {
@@ -63,10 +71,7 @@ namespace umbriel {
       return m_kind == Kind::InputCapture && (m_inputCapturePersistMode == 1 || m_inputCapturePersistMode == 2);
     }
     bool canRememberRemoteDesktop() const {
-      return m_kind == Kind::RemoteDesktop
-          && !m_remoteDesktop.restoredInput
-          && m_remoteDesktop.canRemember
-          && (m_remoteDesktop.persistMode == 1 || m_remoteDesktop.persistMode == 2);
+      return m_kind == Kind::RemoteDesktop && canRememberRemoteDesktopPrompt(m_remoteDesktop);
     }
     // Re-renders if visible (output add/remove/scale change). Returns true when the dialog no longer fits anywhere and
     // disappeared.

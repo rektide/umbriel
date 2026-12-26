@@ -68,6 +68,69 @@ namespace {
 
 namespace umbriel {
 
+  bool canRememberRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt) {
+    return !prompt.restoredInput
+        && prompt.canRemember
+        && (prompt.persistMode == 1 || prompt.persistMode == 2);
+  }
+
+  RemoteDesktopPromptText formatRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt) {
+    RemoteDesktopPromptText result;
+    result.heading = prompt.restoredInput ? "Allow screen sharing?" : "Allow remote desktop control?";
+
+    const std::string sanitizedApp = sanitizeLabel(prompt.application, true);
+    const std::string appLabel = sanitizedApp.empty() ? std::string("unidentified application") : sanitizedApp;
+    const std::string_view devicePhrase = remoteDesktopDevicePhrase(prompt.devices);
+
+    if (prompt.restoredInput) {
+      const std::string monitorList = formatMonitorList(prompt.monitors);
+      result.detail = std::format(
+          "Share {} with '{}'?\n"
+          "Remembered {} control covers the entire desktop.\n"
+          "The application label is supplied by the requester.\n\n"
+          "Enter approves this screen share and renews remembered control.\n"
+          "Any other key or click denies it.\n\n"
+          "Ctrl+Alt+Esc stops control.",
+          monitorList, appLabel, devicePhrase
+      );
+      return result;
+    }
+
+    const std::string shareLine = prompt.monitors.empty()
+        ? std::string("No screen is shared.")
+        : std::format("Sharing {} only.", formatMonitorList(prompt.monitors));
+    std::string_view choices = "Enter allows this session.\n"
+                               "Any other key or click denies it.";
+    if (canRememberRemoteDesktopPrompt(prompt)) {
+      if (prompt.persistMode == 1) {
+        choices = prompt.monitors.empty()
+            ? "Enter allows once.\n"
+              "R remembers control while the application runs.\n"
+              "Any other key or click denies it."
+            : "Enter allows once.\n"
+              "R remembers control only while the application runs.\n"
+              "Any other key or click denies it.";
+      } else if (prompt.persistMode == 2) {
+        choices = prompt.monitors.empty()
+            ? "Enter allows once.\n"
+              "R remembers control until you revoke it.\n"
+              "Any other key or click denies it."
+            : "Enter allows once.\n"
+              "R remembers control only until you revoke it.\n"
+              "Any other key or click denies it.";
+      }
+    }
+    result.detail = std::format(
+        "Allow '{}' to use the {} on the entire desktop?\n"
+        "{}\n"
+        "The application label is supplied by the requester.\n\n"
+        "{}\n\n"
+        "Ctrl+Alt+Esc stops control.",
+        appLabel, devicePhrase, shareLine, choices
+    );
+    return result;
+  }
+
   QuitConfirm::QuitConfirm(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
 
   QuitConfirm::~QuitConfirm() { hide(); }
@@ -218,74 +281,25 @@ namespace umbriel {
     const std::string headingColor = rgbaHex(accent);
     const std::string textColor = rgbaHex(colors.textPrimary);
 
-    const std::string_view heading = m_kind == Kind::InputCapture ? "Allow input capture?"
-        : m_kind == Kind::RemoteDesktop
-        ? (m_remoteDesktop.restoredInput ? "Allow screen sharing?" : "Allow remote desktop control?")
-        : m_kind == Kind::InputEmulation ? "Allow desktop control?"
-        : m_kind == Kind::SessionQuit    ? "Quit Umbriel?"
-                                         : "Allow screencast target changes?";
-    std::string_view captureChoices = "Enter allows this capture session.\n"
-                                      "Any other key or click denies it.";
-    if (m_inputCapturePersistMode == 1) {
-      captureChoices = "Enter allows once.\n"
-                       "R remembers approval while the application runs.\n"
-                       "Any other key or click denies it.";
-    } else if (m_inputCapturePersistMode == 2) {
-      captureChoices = "Enter allows once.\n"
-                       "R remembers approval until you revoke it.\n"
-                       "Any other key or click denies it.";
-    }
+    std::string heading;
     std::string detail;
     if (m_kind == Kind::RemoteDesktop) {
-      const std::string sanitizedApp = sanitizeLabel(m_remoteDesktop.application, true);
-      const std::string_view appLabel = sanitizedApp.empty() ? "unidentified application" : sanitizedApp;
-      const std::string_view devicePhrase = remoteDesktopDevicePhrase(m_remoteDesktop.devices);
-      if (m_remoteDesktop.restoredInput) {
-        const std::string monitorList = formatMonitorList(m_remoteDesktop.monitors);
-        detail = std::format(
-            "Share {} with '{}'?\n"
-            "Remembered {} control covers the entire desktop.\n"
-            "The application label is supplied by the requester.\n\n"
-            "Enter approves this screen share and renews remembered control.\n"
-            "Any other key or click denies it.\n\n"
-            "Ctrl+Alt+Esc stops control.",
-            monitorList, appLabel, devicePhrase
-        );
-      } else {
-        const std::string shareLine = m_remoteDesktop.monitors.empty()
-            ? "No screen is shared."
-            : std::format("Sharing {} only.", formatMonitorList(m_remoteDesktop.monitors));
-        std::string_view choices = "Enter allows this session.\n"
-                                   "Any other key or click denies it.";
-        if (canRememberRemoteDesktop()) {
-          if (m_remoteDesktop.persistMode == 1) {
-            choices = m_remoteDesktop.monitors.empty()
-                ? "Enter allows once.\n"
-                  "R remembers control while the application runs.\n"
-                  "Any other key or click denies it."
-                : "Enter allows once.\n"
-                  "R remembers control only while the application runs.\n"
-                  "Any other key or click denies it.";
-          } else if (m_remoteDesktop.persistMode == 2) {
-            choices = m_remoteDesktop.monitors.empty()
-                ? "Enter allows once.\n"
-                  "R remembers control until you revoke it.\n"
-                  "Any other key or click denies it."
-                : "Enter allows once.\n"
-                  "R remembers control only until you revoke it.\n"
-                  "Any other key or click denies it.";
-          }
-        }
-        detail = std::format(
-            "Allow '{}' to use the {} on the entire desktop?\n"
-            "{}\n"
-            "The application label is supplied by the requester.\n\n"
-            "{}\n\n"
-            "Ctrl+Alt+Esc stops control.",
-            appLabel, devicePhrase, shareLine, choices
-        );
-      }
+      RemoteDesktopPromptText formatted = formatRemoteDesktopPrompt(m_remoteDesktop);
+      heading = std::move(formatted.heading);
+      detail = std::move(formatted.detail);
     } else if (m_kind == Kind::InputCapture) {
+      heading = "Allow input capture?";
+      std::string_view captureChoices = "Enter allows this capture session.\n"
+                                        "Any other key or click denies it.";
+      if (m_inputCapturePersistMode == 1) {
+        captureChoices = "Enter allows once.\n"
+                         "R remembers approval while the application runs.\n"
+                         "Any other key or click denies it.";
+      } else if (m_inputCapturePersistMode == 2) {
+        captureChoices = "Enter allows once.\n"
+                         "R remembers approval until you revoke it.\n"
+                         "Any other key or click denies it.";
+      }
       detail = std::format(
           "A client requesting capture for '{}' wants to send your input to another application.\n"
           "The application label is supplied by the requester.\n\n"
@@ -294,14 +308,17 @@ namespace umbriel {
           m_application, captureChoices
       );
     } else if (m_kind == Kind::InputEmulation) {
+      heading = "Allow desktop control?";
       detail = std::format(
           "An X11 application claiming to be '{}' wants to control your pointer and keyboard.\n"
           "Enter allows it for this Umbriel session; Escape denies it.",
           m_application
       );
     } else if (m_kind == Kind::SessionQuit) {
+      heading = "Quit Umbriel?";
       detail = "Enter confirms; any other key or click cancels";
     } else {
+      heading = "Allow screencast target changes?";
       detail = "This can reveal another window or screen. Enter confirms; any other key or click cancels";
     }
     const bool spaced = m_kind == Kind::InputCapture || m_kind == Kind::RemoteDesktop;
