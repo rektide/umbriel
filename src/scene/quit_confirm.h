@@ -73,6 +73,11 @@ namespace umbriel {
     );
     bool refreshShortcutApproval();
     bool refreshRemoteDesktop();
+    bool hostsRemoteDesktopOn(const wlr_output* output) const;
+    // Clears cached output references synchronously while `output` is still valid. Returns true when `output` was
+    // hosting a visible RemoteDesktop consent prompt so the caller can fail the pending review immediately.
+    bool onOutputRemoved(const wlr_output* output);
+    std::string_view remoteDesktopHostName() const;
     void advanceShortcutPage();
     bool shortcutPageFinal() const;
     size_t shortcutPage() const { return m_shortcutPage; }

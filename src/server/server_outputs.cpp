@@ -702,6 +702,9 @@ namespace umbriel {
     if (m_insertHint != nullptr && m_insertHint->output() == output) {
       m_insertHint->hideImmediate();
     }
+    if (m_overlays != nullptr) {
+      m_overlays->onOutputRemoved(output->wlr());
+    }
     // wlroots 0.20 does not track output lifetime for layer surfaces, so their wlr_output pointer would dangle once the
     // output is freed. Destroy them now while the wlr_output is still valid.
     {

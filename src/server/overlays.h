@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 
+struct wlr_output;
 struct wlr_scene_tree;
 
 namespace umbriel {
@@ -29,6 +30,8 @@ namespace umbriel {
     void relayoutBanner();
     void relayoutCheatsheet();
     void relayoutConfirmation();
+    // Synchronously invalidates overlays anchored to a departing output while it is still valid.
+    void onOutputRemoved(const wlr_output* output);
     // A pointer press at (lx, ly): cancels a visible confirmation (the press still reaches what it hit) and hides the
     // banner when the press lands on it. Returns true when the press is consumed.
     bool dismissForPress(double lx, double ly);

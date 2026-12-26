@@ -604,9 +604,95 @@ if (($(events "$LOCAL_LOG" 'keyboard-key code=30 state=pressed') != key30_press_
   exit 1
 fi
 
+# --- Test L: Synchronous consent host output invalidation on two-head hotplug ---
+# 1. Create a second headless output (HEADLESS-2), move cursor onto HEADLESS-2 so the input-only
+#    consent prompt is hosted on HEADLESS-2, then atomically destroy HEADLESS-2 and deliver
+#    physical Enter in the same event-loop turn before any frame relayout can run.
+physical 'output-create HEADLESS-2 1280 720'
+await_events "$COMP_LOG" 'output-created name=HEADLESS-2' 1 "HEADLESS-2 created"
+physical 'cursor-to-output HEADLESS-2'
+await_events "$COMP_LOG" 'cursor-on-output name=HEADLESS-2' 1 "cursor moved onto HEADLESS-2"
+
+send_rd 'new-session s16' 'application hotplug-host' 'scope :1.99' 'persistence 2' 'prepare 3'
+wait_rd_confirm 1
+host2_before=$(events "$COMP_LOG" 'rd-status confirmation=1 rd_confirm=1 .* host=HEADLESS-2')
+physical 'rd-status'
+await_events "$COMP_LOG" 'rd-status confirmation=1 rd_confirm=1 .* host=HEADLESS-2' $((host2_before + 1)) "s16 hosted on HEADLESS-2"
+
+# Atomically destroy HEADLESS-2 and tap physical Enter (keycode 28) before any frame relayout.
+physical 'output-destroy-and-tap HEADLESS-2 28'
+await_events "$COMP_LOG" 'output-destroyed-and-tapped name=HEADLESS-2 code=28' 1 "HEADLESS-2 destroyed + Enter tapped"
+await_events "$CLIENT_LOG" 'prepared session=s16 .* status=2 devices=0' 1 "s16 failed synchronously on host output removal"
+await_events "$CLIENT_LOG" 'closed session=s16 reason=2' 1 "s16 closed unavailable on host output removal"
+wait_rd_confirm 0
+
+# Verify no grant was created and no active/pending RemoteDesktop session remains.
+iso_umbriel remote-desktop-permissions --json | jq -e 'length == 0' > /dev/null
+rd_status_before=$(events "$COMP_LOG" 'rd-status confirmation=0 rd_confirm=0 rd_active=0 ')
+physical 'rd-status'
+await_events "$COMP_LOG" 'rd-status confirmation=0 rd_confirm=0 rd_active=0 ' $((rd_status_before + 1)) "no active remote desktop session after host removal"
+
+# Subsequent input-only request succeeds cleanly on the remaining head (HEADLESS-1).
+send_rd 'new-session s17' 'application hotplug-recovery' 'persistence 0' 'prepare 3'
+wait_rd_confirm 1
+physical 'tap 28'
+await_events "$CLIENT_LOG" 'prepared session=s17 .* status=0 devices=3' 1 "s17 approved on remaining head"
+send_rd 'commit'
+await_events "$CLIENT_LOG" 'started session=s17 .* status=0 devices=3' 1 "s17 started on remaining head"
+send_rd 'connect-eis'
+await_events "$CLIENT_LOG" 'ei-connected session=s17' 1 "s17 ei connected on remaining head"
+
+# Removing a second head while a live input-only session is active must NOT cancel the live session.
+physical 'output-create HEADLESS-2 1280 720'
+await_events "$COMP_LOG" 'output-created name=HEADLESS-2' 2 "HEADLESS-2 recreated during live input-only session"
+physical 'output-destroy HEADLESS-2'
+await_events "$COMP_LOG" 'output-destroyed name=HEADLESS-2' 1 "HEADLESS-2 destroyed during live input-only session"
+send_rd 'sync live-after-hotplug'
+await_events "$CLIENT_LOG" 'sync live-after-hotplug' 1 "synced after hotplug during live input-only session"
+if (($(events "$CLIENT_LOG" 'closed session=s17') != 0)); then
+  echo "live input-only session was unexpectedly closed when an output disappeared"
+  tail -n 20 "$CLIENT_LOG"
+  exit 1
+fi
+send_rd 'close'
+await_events "$CLIENT_LOG" 'destroyed session=s17' 1 "s17 closed cleanly"
+
+# 2. With two heads again, host the input-only review on HEADLESS-1 and destroy the unrelated
+#    output HEADLESS-2 during review -> the original prompt stays live and approves cleanly with Enter.
+physical 'output-create HEADLESS-2 1280 720'
+await_events "$COMP_LOG" 'output-created name=HEADLESS-2' 3 "HEADLESS-2 created for unrelated removal"
+physical 'cursor-to-output HEADLESS-1'
+await_events "$COMP_LOG" 'cursor-on-output name=HEADLESS-1' 1 "cursor moved onto HEADLESS-1"
+
+send_rd 'new-session s18' 'application hotplug-unrelated' 'persistence 0' 'prepare 3'
+wait_rd_confirm 1
+host1_before=$(events "$COMP_LOG" 'rd-status confirmation=1 rd_confirm=1 .* host=HEADLESS-1')
+physical 'rd-status'
+await_events "$COMP_LOG" 'rd-status confirmation=1 rd_confirm=1 .* host=HEADLESS-1' $((host1_before + 1)) "s18 hosted on HEADLESS-1"
+
+physical 'output-destroy HEADLESS-2'
+await_events "$COMP_LOG" 'output-destroyed name=HEADLESS-2' 2 "unrelated HEADLESS-2 destroyed during review"
+host1_after=$(events "$COMP_LOG" 'rd-status confirmation=1 rd_confirm=1 .* host=HEADLESS-1')
+physical 'rd-status'
+await_events "$COMP_LOG" 'rd-status confirmation=1 rd_confirm=1 .* host=HEADLESS-1' $((host1_after + 1)) "s18 remains hosted on HEADLESS-1"
+if (($(events "$CLIENT_LOG" 'prepared session=s18 ') != 0)); then
+  echo "removing unrelated output cancelled pending remote desktop review"
+  tail -n 20 "$CLIENT_LOG"
+  exit 1
+fi
+
+physical 'tap 28'
+await_events "$CLIENT_LOG" 'prepared session=s18 .* status=0 devices=3' 1 "s18 approved after unrelated output removal"
+send_rd 'commit'
+await_events "$CLIENT_LOG" 'started session=s18 .* status=0 devices=3' 1 "s18 started after unrelated output removal"
+send_rd 'connect-eis'
+await_events "$CLIENT_LOG" 'ei-connected session=s18' 1 "s18 ei connected after unrelated output removal"
+send_rd 'close'
+await_events "$CLIENT_LOG" 'destroyed session=s18' 1 "s18 closed cleanly"
+
 send_rd 'quit'
 physical 'quit'
 wait "$COMP_PID"
 trap - EXIT
 
-echo "remote desktop bridge: consent, legacy notify, atomic EIS handoff, emergency stop, lock, layout change, persistence and IPC revocation passed"
+echo "remote desktop bridge: consent, legacy notify, atomic EIS handoff, emergency stop, lock, layout change, persistence, hotplug and IPC revocation passed"

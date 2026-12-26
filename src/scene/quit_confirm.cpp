@@ -281,18 +281,66 @@ namespace umbriel {
     if (m_kind != Kind::RemoteDesktop) {
       return false;
     }
-    if (visible() && m_remoteDesktopOutput != nullptr && m_remoteDesktopOutput->enabled) {
-      if (const Output* owner = m_server.outputFromWlr(m_remoteDesktopOutput);
-          owner != nullptr && owner->desktopEnabled()) {
+    if (visible() && m_remoteDesktopOutput != nullptr) {
+      // Verify membership in live outputs before dereferencing the cached pointer.
+      const Output* owner = nullptr;
+      for (const auto& entry : m_server.outputs()) {
+        if (entry->wlr() == m_remoteDesktopOutput) {
+          owner = entry.get();
+          break;
+        }
+      }
+      if (owner != nullptr && owner->desktopEnabled() && m_remoteDesktopOutput->enabled) {
         const wlr_box area = effectiveUsableArea(*owner);
         const std::array bounds{area.x, area.y, area.width, area.height};
-        if (bounds == m_remoteDesktopArea && m_remoteDesktopScale == static_cast<double>(m_remoteDesktopOutput->scale)) {
+        if (bounds == m_remoteDesktopArea
+            && m_remoteDesktopScale == static_cast<double>(m_remoteDesktopOutput->scale)) {
           return false;
         }
       }
     }
     render();
     return true;
+  }
+
+  bool QuitConfirm::hostsRemoteDesktopOn(const wlr_output* output) const {
+    return output != nullptr
+        && visible()
+        && m_kind == Kind::RemoteDesktop
+        && m_remoteDesktopOutput == output;
+  }
+
+  bool QuitConfirm::onOutputRemoved(const wlr_output* output) {
+    if (output == nullptr) {
+      return false;
+    }
+    if (m_shortcutOutput == output) {
+      m_shortcutOutput = nullptr;
+    }
+    if (m_remoteDesktopOutput != output) {
+      return false;
+    }
+    const bool hostedPendingRemoteDesktop = visible() && m_kind == Kind::RemoteDesktop;
+    m_remoteDesktopOutput = nullptr;
+    m_remoteDesktopArea = {};
+    m_remoteDesktopScale = 1.0;
+    if (hostedPendingRemoteDesktop) {
+      hide();
+    }
+    return hostedPendingRemoteDesktop;
+  }
+
+  std::string_view QuitConfirm::remoteDesktopHostName() const {
+    if (!visible() || m_kind != Kind::RemoteDesktop || m_remoteDesktopOutput == nullptr) {
+      return {};
+    }
+    for (const auto& entry : m_server.outputs()) {
+      if (entry->wlr() == m_remoteDesktopOutput) {
+        return m_remoteDesktopOutput->name != nullptr ? std::string_view(m_remoteDesktopOutput->name)
+                                                      : std::string_view{};
+      }
+    }
+    return {};
   }
 
   bool QuitConfirm::shortcutPageFinal() const {

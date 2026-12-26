@@ -142,11 +142,12 @@ namespace {
         const bool rdConfirm = confirmation != nullptr
             && confirmation->visible()
             && confirmation->kind() == umbriel::QuitConfirm::Kind::RemoteDesktop;
+        const std::string_view host = rdConfirm ? confirmation->remoteDesktopHostName() : std::string_view{};
         std::println(
-            "rd-status confirmation={:d} rd_confirm={:d} rd_active={:d} capture_active={:d} x={:.3f} y={:.3f}",
+            "rd-status confirmation={:d} rd_confirm={:d} rd_active={:d} capture_active={:d} x={:.3f} y={:.3f} host={}",
             confirmation != nullptr && confirmation->visible(), rdConfirm, m_server.hasActiveOrPendingRemoteDesktop(),
             m_server.inputCapture() != nullptr && m_server.inputCapture()->active(), m_server.cursor()->wlr()->x,
-            m_server.cursor()->wlr()->y
+            m_server.cursor()->wlr()->y, host.empty() ? "none" : host
         );
       } else if (action == "output-mode") {
         int width = 0;
@@ -188,6 +189,76 @@ namespace {
         if (enabled != 0) {
           wlr_output_schedule_frame(output->wlr());
         }
+      } else if (action == "output-create") {
+        std::string name;
+        int width = 0;
+        int height = 0;
+        if (!(words >> name)) {
+          throw std::runtime_error("output-create requires a name");
+        }
+        std::optional<umbriel::OutputMode> mode;
+        if (words >> width >> height) {
+          if (width <= 0 || height <= 0) {
+            throw std::runtime_error("output-create mode dimensions must be positive");
+          }
+          mode = umbriel::OutputMode{.width = width, .height = height, .refreshMHz = 60000};
+        }
+        std::string error;
+        const std::string created = m_server.createHeadlessOutput(name, mode, &error);
+        if (created.empty()) {
+          throw std::runtime_error("output-create failed: " + error);
+        }
+        std::println("output-created name={}", created);
+      } else if (action == "output-destroy") {
+        std::string name;
+        if (!(words >> name)) {
+          throw std::runtime_error("output-destroy requires a name");
+        }
+        std::string error;
+        if (!m_server.destroyOutput(name, &error)) {
+          throw std::runtime_error("output-destroy failed: " + error);
+        }
+        std::println("output-destroyed name={}", name);
+      } else if (action == "output-destroy-and-tap") {
+        std::string name;
+        uint32_t code = 0;
+        if (!(words >> name >> code)) {
+          throw std::runtime_error("output-destroy-and-tap requires name and keycode");
+        }
+        std::string error;
+        if (!m_server.destroyOutput(name, &error)) {
+          throw std::runtime_error("output-destroy-and-tap failed: " + error);
+        }
+        key(code, WL_KEYBOARD_KEY_STATE_PRESSED);
+        key(code, WL_KEYBOARD_KEY_STATE_RELEASED);
+        std::println("output-destroyed-and-tapped name={} code={}", name, code);
+      } else if (action == "cursor-to-output") {
+        std::string name;
+        if (!(words >> name)) {
+          throw std::runtime_error("cursor-to-output requires a name");
+        }
+        auto* output = m_server.outputFromName(name);
+        if (output == nullptr) {
+          throw std::runtime_error("unknown output for cursor-to-output: " + name);
+        }
+        const wlr_box box = output->layoutBox();
+        const double targetX = box.x + static_cast<double>(box.width) / 2.0;
+        const double targetY = box.y + static_cast<double>(box.height) / 2.0;
+        const double dx = targetX - m_server.cursor()->wlr()->x;
+        const double dy = targetY - m_server.cursor()->wlr()->y;
+        wlr_pointer_motion_event event{
+            .pointer = &m_pointer,
+            .time_msec = ++m_time,
+            .delta_x = dx,
+            .delta_y = dy,
+            .unaccel_dx = dx,
+            .unaccel_dy = dy,
+        };
+        wl_signal_emit_mutable(&m_pointer.events.motion, &event);
+        frame();
+        std::println(
+            "cursor-on-output name={} x={:.3f} y={:.3f}", name, m_server.cursor()->wlr()->x, m_server.cursor()->wlr()->y
+        );
       } else if (action == "shortcut-status") {
         std::string tag;
         words >> tag;

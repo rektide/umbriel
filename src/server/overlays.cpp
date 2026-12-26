@@ -50,6 +50,12 @@ namespace umbriel {
     }
   }
 
+  void Overlays::onOutputRemoved(const wlr_output* output) {
+    if (m_confirmation != nullptr && m_confirmation->onOutputRemoved(output)) {
+      m_server.permissions().failRemoteDesktop();
+    }
+  }
+
   bool Overlays::dismissForPress(double lx, double ly) {
     // A stray click must not deny desktop control; only Escape does.
     if (confirmationVisible() && m_confirmation->kind() != QuitConfirm::Kind::InputEmulation) {
