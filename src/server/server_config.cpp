@@ -108,6 +108,7 @@ namespace umbriel {
       // a currently disconnected monitor.
       if (!preview) {
         m_outputEnableOverrides.clear();
+        m_outputPowerOverrides.clear();
       }
       m_deferOutputManagerConfig = true;
       for (const auto& output : m_outputs) {
