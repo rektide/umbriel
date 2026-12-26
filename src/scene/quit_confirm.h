@@ -30,8 +30,20 @@ namespace umbriel {
     std::string detail;
   };
 
+  struct RemoteDesktopPromptLayout {
+    TextBufferParams params;
+    int logicalWidth = 0;
+    int logicalHeight = 0;
+  };
+
   bool canRememberRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt);
   RemoteDesktopPromptText formatRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt);
+  // Measures the full RemoteDesktop consent panel against an output's usable area (before margins) at the given
+  // scale. Returns std::nullopt if the usable area cannot display the full prompt without clipping.
+  std::optional<RemoteDesktopPromptLayout> layoutRemoteDesktopPrompt(
+      const RemoteDesktopPrompt& prompt, int usableWidth, int usableHeight, double scale = 1.0,
+      std::string_view headingColor = "#ffffff", std::string_view textColor = "#ffffff"
+  );
 
   // Modal confirmation panel. Rendering only: key and button handling live in
   // Keyboard::handleKey and Cursor::handleButton.
@@ -60,6 +72,7 @@ namespace umbriel {
         std::string_view application, std::span<const GlobalShortcutRegistration> shortcuts, bool editing = false
     );
     bool refreshShortcutApproval();
+    bool refreshRemoteDesktop();
     void advanceShortcutPage();
     bool shortcutPageFinal() const;
     size_t shortcutPage() const { return m_shortcutPage; }
@@ -81,6 +94,7 @@ namespace umbriel {
     void render();
     bool updateShortcutLayout();
     void renderShortcutApproval();
+    void renderRemoteDesktop();
     void renderPanel(TextBufferResult rendered, const wlr_box& outputBox, bool haveOutput);
 
     Server& m_server;
@@ -97,6 +111,9 @@ namespace umbriel {
     wlr_output* m_shortcutOutput = nullptr;
     std::array<int, 4> m_shortcutArea{};
     double m_shortcutScale = 1.0;
+    wlr_output* m_remoteDesktopOutput = nullptr;
+    std::array<int, 4> m_remoteDesktopArea{};
+    double m_remoteDesktopScale = 1.0;
     SurfaceShadow m_shadow;
   };
 

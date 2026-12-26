@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -62,6 +63,21 @@ namespace {
       list += sanitizeLabel(name, false);
     }
     return list;
+  }
+
+  wlr_box effectiveUsableArea(const umbriel::Output& owner) {
+    const wlr_box usable = owner.usableArea();
+    const wlr_box logical = owner.layoutBox();
+    const int left = std::max(usable.x, logical.x);
+    const int top = std::max(usable.y, logical.y);
+    const int right = std::min(usable.x + usable.width, logical.x + logical.width);
+    const int bottom = std::min(usable.y + usable.height, logical.y + logical.height);
+    return wlr_box{
+        .x = left,
+        .y = top,
+        .width = std::max(0, right - left),
+        .height = std::max(0, bottom - top),
+    };
   }
 
 } // namespace
@@ -129,6 +145,55 @@ namespace umbriel {
         appLabel, devicePhrase, shareLine, choices
     );
     return result;
+  }
+
+  std::optional<RemoteDesktopPromptLayout> layoutRemoteDesktopPrompt(
+      const RemoteDesktopPrompt& prompt, int usableWidth, int usableHeight, double scale,
+      std::string_view headingColor, std::string_view textColor
+  ) {
+    if (!std::isfinite(scale) || scale <= 0.0) {
+      return std::nullopt;
+    }
+    const double renderScale = std::max(1.0, std::ceil(scale));
+    const int availWidth = usableWidth - 2 * kMargin;
+    const int availHeight = usableHeight - 2 * kMargin;
+    if (availWidth <= 2 * kPadding || availHeight <= 2 * kPadding) {
+      return std::nullopt;
+    }
+    const int maxPanelWidth = std::min(availWidth, kAbsMaxWidth);
+    const int maxPanelHeight = availHeight;
+    if (renderScale * std::max(maxPanelWidth, maxPanelHeight) > std::numeric_limits<int>::max()) {
+      return std::nullopt;
+    }
+
+    const RemoteDesktopPromptText formatted = formatRemoteDesktopPrompt(prompt);
+    std::string markup = std::format(
+        "<span size='14pt' weight='bold' foreground='{}'>{}</span>\n\n<span foreground='{}'>{}</span>",
+        headingColor, formatted.heading, textColor, escapeMarkup(formatted.detail)
+    );
+    TextBufferParams params{
+        .markup = std::move(markup),
+        .font = "monospace 11",
+        .maxWidth = maxPanelWidth - 2 * kPadding,
+        .padding = kPadding,
+        .scale = renderScale,
+        .bgR = 0.0,
+        .bgG = 0.0,
+        .bgB = 0.0,
+        .bgA = 0.0,
+    };
+    const TextBufferSize measured = measureTextBuffer(params);
+    if (measured.logicalWidth <= 0
+        || measured.logicalHeight <= 0
+        || measured.logicalWidth > maxPanelWidth
+        || measured.logicalHeight > maxPanelHeight) {
+      return std::nullopt;
+    }
+    return RemoteDesktopPromptLayout{
+        .params = std::move(params),
+        .logicalWidth = measured.logicalWidth,
+        .logicalHeight = measured.logicalHeight,
+    };
   }
 
   QuitConfirm::QuitConfirm(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
@@ -212,6 +277,24 @@ namespace umbriel {
     return true;
   }
 
+  bool QuitConfirm::refreshRemoteDesktop() {
+    if (m_kind != Kind::RemoteDesktop) {
+      return false;
+    }
+    if (visible() && m_remoteDesktopOutput != nullptr && m_remoteDesktopOutput->enabled) {
+      if (const Output* owner = m_server.outputFromWlr(m_remoteDesktopOutput);
+          owner != nullptr && owner->desktopEnabled()) {
+        const wlr_box area = effectiveUsableArea(*owner);
+        const std::array bounds{area.x, area.y, area.width, area.height};
+        if (bounds == m_remoteDesktopArea && m_remoteDesktopScale == static_cast<double>(m_remoteDesktopOutput->scale)) {
+          return false;
+        }
+      }
+    }
+    render();
+    return true;
+  }
+
   bool QuitConfirm::shortcutPageFinal() const {
     return m_shortcutLayout && m_shortcutLayout->pages.at(m_shortcutPage).final;
   }
@@ -234,6 +317,9 @@ namespace umbriel {
     m_shortcutLayout.reset();
     m_shortcutPage = 0;
     m_shortcutOutput = nullptr;
+    m_remoteDesktopOutput = nullptr;
+    m_remoteDesktopArea = {};
+    m_remoteDesktopScale = 1.0;
     m_remoteDesktop = {};
   }
 
@@ -254,6 +340,10 @@ namespace umbriel {
     }
     if (m_kind == Kind::GlobalShortcuts) {
       renderShortcutApproval();
+      return;
+    }
+    if (m_kind == Kind::RemoteDesktop) {
+      renderRemoteDesktop();
       return;
     }
 
@@ -283,11 +373,7 @@ namespace umbriel {
 
     std::string heading;
     std::string detail;
-    if (m_kind == Kind::RemoteDesktop) {
-      RemoteDesktopPromptText formatted = formatRemoteDesktopPrompt(m_remoteDesktop);
-      heading = std::move(formatted.heading);
-      detail = std::move(formatted.detail);
-    } else if (m_kind == Kind::InputCapture) {
+    if (m_kind == Kind::InputCapture) {
       heading = "Allow input capture?";
       std::string_view captureChoices = "Enter allows this capture session.\n"
                                         "Any other key or click denies it.";
@@ -362,6 +448,60 @@ namespace umbriel {
     }
     const wlr_box area{m_shortcutArea[0], m_shortcutArea[1], m_shortcutArea[2], m_shortcutArea[3]};
     renderPanel(rendered, area, true);
+  }
+
+  void QuitConfirm::renderRemoteDesktop() {
+    m_remoteDesktopOutput = nullptr;
+    m_remoteDesktopArea = {};
+    m_remoteDesktopScale = 1.0;
+
+    const auto& colors = config().colors;
+    const std::string headingColor = rgbaHex(colors.warning);
+    const std::string textColor = rgbaHex(colors.textPrimary);
+
+    const auto tryOutput = [&](wlr_output* output) -> bool {
+      if (output == nullptr || !output->enabled) {
+        return false;
+      }
+      const Output* owner = m_server.outputFromWlr(output);
+      if (owner == nullptr || !owner->desktopEnabled()) {
+        return false;
+      }
+      const wlr_box area = effectiveUsableArea(*owner);
+      const auto layout = layoutRemoteDesktopPrompt(
+          m_remoteDesktop, area.width, area.height, output->scale, headingColor, textColor
+      );
+      if (!layout) {
+        return false;
+      }
+      TextBufferResult rendered = renderTextBuffer(layout->params);
+      if (rendered.buffer == nullptr) {
+        return false;
+      }
+      if (rendered.logicalWidth > area.width - 2 * kMargin || rendered.logicalHeight > area.height - 2 * kMargin) {
+        wlr_buffer_drop(rendered.buffer);
+        return false;
+      }
+      renderPanel(rendered, area, true);
+      if (!visible()) {
+        return false;
+      }
+      m_remoteDesktopOutput = output;
+      m_remoteDesktopArea = {area.x, area.y, area.width, area.height};
+      m_remoteDesktopScale = output->scale;
+      return true;
+    };
+
+    wlr_output* preferred = m_server.preferredOutput();
+    if (tryOutput(preferred)) {
+      return;
+    }
+    for (const auto& candidate : m_server.outputs()) {
+      wlr_output* wlrOutput = candidate->wlr();
+      if (wlrOutput != preferred && tryOutput(wlrOutput)) {
+        return;
+      }
+    }
   }
 
   void QuitConfirm::renderPanel(TextBufferResult rendered, const wlr_box& outputBox, bool haveOutput) {

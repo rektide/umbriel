@@ -454,6 +454,38 @@ await_events "$LOCAL_LOG" 'keyboard-key code=34 state=released' 1 "EIS key relea
 send_rd 'close'
 await_events "$CLIENT_LOG" 'destroyed session=s10' 1 "s10 closed"
 
+# --- Test J: Consent usable-area and measured-fit gate ---
+# 1. Small 480x180 logical output cannot fit the consent prompt: prepare fails cleanly without showing review.
+physical 'output-mode 480 180'
+sleep 0.05
+send_rd 'new-session s11' 'application small-out' 'persistence 0' 'prepare 1'
+await_events "$CLIENT_LOG" 'prepared session=s11 .* status=2 devices=0' 1 "s11 rejected on 480x180 output"
+await_events "$CLIENT_LOG" 'closed session=s11 reason=2' 1 "s11 closed unavailable on 480x180 output"
+wait_rd_confirm 0
+
+# 2. Scale increase causing logical overflow during active review cancels pending review cleanly.
+physical 'output-mode 1024 768'
+sleep 0.05
+send_rd 'new-session s12' 'application scale-overflow' 'persistence 0' 'prepare 1'
+wait_rd_confirm 1
+# 1024x768 at scale 5 -> 205x154 logical: panel no longer fits -> relayout cancels review!
+physical 'output-scale 5'
+await_events "$CLIENT_LOG" 'prepared session=s12 .* status=2 devices=0' 1 "s12 cancelled when scale overflowed prompt"
+await_events "$CLIENT_LOG" 'closed session=s12 reason=2' 1 "s12 closed unavailable on scale overflow"
+wait_rd_confirm 0
+
+# 3. Restore normal scale, then disable the only output: keyboard-only prepare fails cleanly with zero enabled outputs.
+physical 'output-scale 1'
+sleep 0.05
+physical 'output-enabled 0'
+sleep 0.05
+send_rd 'new-session s13' 'application no-output' 'persistence 0' 'prepare 1'
+await_events "$CLIENT_LOG" 'prepared session=s13 .* status=2 devices=0' 1 "s13 rejected with zero enabled outputs"
+await_events "$CLIENT_LOG" 'closed session=s13 reason=2' 1 "s13 closed unavailable with zero enabled outputs"
+wait_rd_confirm 0
+physical 'output-enabled 1'
+sleep 0.05
+
 send_rd 'quit'
 physical 'quit'
 wait "$COMP_PID"

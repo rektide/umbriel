@@ -15,6 +15,7 @@
 #include "overview/overview.h"
 #include "scene/hint_rect.h"
 #include "server/ipc.h"
+#include "server/overlays.h"
 #include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -750,6 +751,9 @@ namespace umbriel {
       m_effects.prepare(m_renderer);
     }
     markDirty(Dirty::Banner | Dirty::Cheatsheet | Dirty::QuitConfirm);
+    if (preferredOutput() == nullptr && m_overlays != nullptr) {
+      m_overlays->relayoutConfirmation();
+    }
     if (m_sessionLocked) {
       updateLockBlank();
     }
@@ -1567,7 +1571,10 @@ namespace umbriel {
     Server* self;
     self = wl_container_of(listener, self, m_outputLayoutChange);
     self->m_screenshots.cancelSelection();
-    self->markDirty(Dirty::Backdrop);
+    self->markDirty(Dirty::Backdrop | Dirty::QuitConfirm);
+    if (self->preferredOutput() == nullptr && self->m_overlays != nullptr) {
+      self->m_overlays->relayoutConfirmation();
+    }
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is
     // refreshed from arrangeLayers.
     for (const auto& output : self->m_outputs) {
@@ -1975,6 +1982,9 @@ namespace umbriel {
       }
       scheduleDisplacedViewRestore();
       markDirty(Dirty::Banner | Dirty::Cheatsheet | Dirty::QuitConfirm);
+      if (preferredOutput() == nullptr && m_overlays != nullptr) {
+        m_overlays->relayoutConfirmation();
+      }
       if (m_sessionLocked) {
         updateLockBlank();
       }

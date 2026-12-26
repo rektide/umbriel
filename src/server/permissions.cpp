@@ -338,6 +338,11 @@ namespace umbriel {
       failRemoteDesktop();
       return;
     }
+    // Re-rendering can lose the dialog when outputs shrink, rescale, or vanish; an unreadable prompt cannot approve.
+    if (confirmation()->refreshRemoteDesktop() && !confirmation()->visible()) {
+      failRemoteDesktop();
+      return;
+    }
     const auto id = std::exchange(m_pendingRemoteDesktopId, 0);
     confirmation()->hide();
     m_server.remoteDesktop()->authorizeSession(

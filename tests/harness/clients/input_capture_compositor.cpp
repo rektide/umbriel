@@ -156,6 +156,38 @@ namespace {
           throw std::runtime_error("could not apply the isolated output mode");
         }
         output->applyMode(width, height, 60000);
+      } else if (action == "output-scale") {
+        float scale = 0.0F;
+        auto* output = m_server.outputFromWlr(m_server.preferredOutput());
+        if (!(words >> scale) || scale <= 0.0F || output == nullptr) {
+          throw std::runtime_error("could not apply the isolated output scale");
+        }
+        wlr_output_state state{};
+        wlr_output_state_init(&state);
+        wlr_output_state_set_scale(&state, scale);
+        if (!wlr_output_commit_state(output->wlr(), &state)) {
+          wlr_output_state_finish(&state);
+          throw std::runtime_error("failed to commit isolated output scale");
+        }
+        wlr_output_state_finish(&state);
+        wlr_output_schedule_frame(output->wlr());
+      } else if (action == "output-enabled") {
+        int enabled = 0;
+        if (!(words >> enabled) || m_server.outputs().empty()) {
+          throw std::runtime_error("could not toggle isolated output enabled state");
+        }
+        auto* output = m_server.outputs().front().get();
+        wlr_output_state state{};
+        wlr_output_state_init(&state);
+        wlr_output_state_set_enabled(&state, enabled != 0);
+        if (!wlr_output_commit_state(output->wlr(), &state)) {
+          wlr_output_state_finish(&state);
+          throw std::runtime_error("failed to commit isolated output enabled state");
+        }
+        wlr_output_state_finish(&state);
+        if (enabled != 0) {
+          wlr_output_schedule_frame(output->wlr());
+        }
       } else if (action == "shortcut-status") {
         std::string tag;
         words >> tag;
