@@ -70,13 +70,15 @@ namespace {
     std::shared_ptr<RemoteDesktopLegacyInput> legacy;
 
     Fixture() {
-      legacy = RemoteDesktopLegacyInput::create(RemoteDesktopLegacyInput::Host{
-          .sourceKeyboard = []() -> wlr_keyboard* { return nullptr; },
-          .fallbackXkbNames = [] { return XkbNames{.layout = "us", .variant = {}, .options = {}, .model = {}}; },
-          .addKeyboard = [this](wlr_input_device* device) { attachKeyboard(device); },
-          .addPointer = [this](wlr_input_device* device) { attachPointer(device); },
-          .canDeliver = [this] { return deliverAllowed; },
-      });
+      legacy = RemoteDesktopLegacyInput::create(
+          RemoteDesktopLegacyInput::Host{
+              .sourceKeyboard = []() -> wlr_keyboard* { return nullptr; },
+              .fallbackXkbNames = [] { return XkbNames{.layout = "us", .variant = {}, .options = {}, .model = {}}; },
+              .addKeyboard = [this](wlr_input_device* device) { attachKeyboard(device); },
+              .addPointer = [this](wlr_input_device* device) { attachPointer(device); },
+              .canDeliver = [this] { return deliverAllowed; },
+          }
+      );
     }
 
     ~Fixture() {
@@ -192,15 +194,15 @@ namespace {
     }
 
     int releaseCountForKey(uint32_t code) const {
-      return static_cast<int>(
-          std::ranges::count_if(keys, [&](const KeyEvent& e) { return e.keycode == code && !e.pressed; })
-      );
+      return static_cast<int>(std::ranges::count_if(keys, [&](const KeyEvent& e) {
+        return e.keycode == code && !e.pressed;
+      }));
     }
 
     int pressCountForKey(uint32_t code) const {
-      return static_cast<int>(
-          std::ranges::count_if(keys, [&](const KeyEvent& e) { return e.keycode == code && e.pressed; })
-      );
+      return static_cast<int>(std::ranges::count_if(keys, [&](const KeyEvent& e) {
+        return e.keycode == code && e.pressed;
+      }));
     }
   };
 

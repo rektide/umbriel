@@ -79,18 +79,18 @@ For Deskflow with multiple monitors, use version 1.27 or newer. Deskflow 1.26 ca
 
 Umbriel and a matching `xdg-desktop-portal-umbriel` support version 2 of `org.freedesktop.portal.RemoteDesktop`. Unlike [X11 desktop input](#x11-desktop-input) (XTest for X11 apps) and [Input capture](#input-capture) (which exports local input outward and never injects), RemoteDesktop lets an authorized application inject desktop-wide keyboard and pointer input into Umbriel, either input-only or combined with fixed whole-monitor `ScreenCast` streams.
 
-| Feature                                               | Support                                                                                           |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Desktop-wide keyboard                                 | Supported, device type `1`                                                                        |
-| Desktop-wide pointer (relative, absolute, buttons, scroll) | Supported, device type `2`                                                                   |
-| Keyboard and pointer together                         | Supported, device mask `3`                                                                        |
-| `ConnectToEIS` (libei sender)                         | Supported, once per started session; absolute pointer regions carry connector `mapping_id`        |
-| Legacy `Notify*` keyboard and pointer methods         | Supported before `ConnectToEIS` handoff                                                           |
-| Combined `RemoteDesktop` + `ScreenCast`               | Supported for fixed whole monitors only; no windows, regions, or changeable targets               |
-| Permission approval                                   | Physical keyboard approval required; combined sessions always prompt for monitors and confirm     |
-| Permission persistence and restore tokens             | Optional explicit approval (`persist_mode` 1 or 2) for input-only restore                         |
-| Clipboard sharing                                     | Not supported                                                                                     |
-| Touchscreen input                                     | Not supported                                                                                     |
+| Feature                                                    | Support                                                                                       |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Desktop-wide keyboard                                      | Supported, device type `1`                                                                    |
+| Desktop-wide pointer (relative, absolute, buttons, scroll) | Supported, device type `2`                                                                    |
+| Keyboard and pointer together                              | Supported, device mask `3`                                                                    |
+| `ConnectToEIS` (libei sender)                              | Supported, once per started session; absolute pointer regions carry connector `mapping_id`    |
+| Legacy `Notify*` keyboard and pointer methods              | Supported before `ConnectToEIS` handoff                                                       |
+| Combined `RemoteDesktop` + `ScreenCast`                    | Supported for fixed whole monitors only; no windows, regions, or changeable targets           |
+| Permission approval                                        | Physical keyboard approval required; combined sessions always prompt for monitors and confirm |
+| Permission persistence and restore tokens                  | Optional explicit approval (`persist_mode` 1 or 2) for input-only restore                     |
+| Clipboard sharing                                          | Not supported                                                                                 |
+| Touchscreen input                                          | Not supported                                                                                 |
 
 When an application starts a remote desktop session, Umbriel displays its own permission panel. Press **Enter** on a backend keyboard to allow that session once. When the application requests persistence, press **R** to remember input permission for the lifetime shown in the prompt: while the application runs, or until revoked. Any other non-modifier physical key or pointer click denies it. Held Enter, Wayland virtual keyboards, XTest, and already-authorized EI devices cannot approve or remember remote control. The displayed application label is supplied by the requester and is never verified; names alone never restore permission.
 

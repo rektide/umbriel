@@ -106,10 +106,7 @@ UMBRIEL_TEST(remoteDesktopPermissionsHumanOutputFormatsTableAndEscapesAppLabel) 
        {"application", "voxl\n\x1B[31m"},
        {"capabilities", 3},
        {"persist_mode", 2}},
-      {{"id", "22222222222222222222222222222222"},
-       {"application", ""},
-       {"capabilities", 1},
-       {"persist_mode", 1}},
+      {{"id", "22222222222222222222222222222222"}, {"application", ""}, {"capabilities", 1}, {"persist_mode", 1}},
   });
   const auto text = captureHumanOutput(*spec, grants);
   CHECK(text.contains("ID\tDEVICES\tLIFETIME\tAPPLICATION"));

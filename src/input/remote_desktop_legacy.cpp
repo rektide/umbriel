@@ -29,9 +29,7 @@ namespace umbriel {
     }
   }
 
-  bool RemoteDesktopLegacyInput::canDispatch() const {
-    return m_active && (!m_host.canDeliver || m_host.canDeliver());
-  }
+  bool RemoteDesktopLegacyInput::canDispatch() const { return m_active && (!m_host.canDeliver || m_host.canDeliver()); }
 
   EmulatedKeyboard* RemoteDesktopLegacyInput::ensureKeyboard() {
     if (m_keyboard != nullptr && m_keyboard->initialized()) {

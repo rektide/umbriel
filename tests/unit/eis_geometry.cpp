@@ -37,10 +37,7 @@ UMBRIEL_TEST(portalDeviceMaskTranslationMatchesSpecAndRejectsInvalidBits) {
 UMBRIEL_TEST(clampEiCapabilitiesIntersectsWithAllowedAndSupportedSet) {
   const uint32_t allWithTouch = kEiSupportedCapabilities | kEiCapTouch | (1U << 12);
   CHECK_EQ(clampEiCapabilities(allWithTouch, kEiCapKeyboard), kEiCapKeyboard);
-  CHECK_EQ(
-      clampEiCapabilities(allWithTouch, kEiCapPointer | kEiCapButton),
-      kEiCapPointer | kEiCapButton
-  );
+  CHECK_EQ(clampEiCapabilities(allWithTouch, kEiCapPointer | kEiCapButton), kEiCapPointer | kEiCapButton);
   CHECK_EQ(clampEiCapabilities(kEiCapKeyboard, kEiCapPointer), 0U);
   CHECK_EQ(clampEiCapabilities(kEiCapTouch, kEiCapTouch), 0U);
 }
@@ -213,7 +210,9 @@ UMBRIEL_TEST(emptyInvalidAndOverflowingLayoutsAreRejected) {
   const auto fit = buildEisLogicalLayout(exactFit);
   CHECK(fit.has_value());
   if (fit) {
-    CHECK_EQ(static_cast<uint64_t>(fit->regions[1].offsetX) + fit->regions[1].width, std::numeric_limits<uint32_t>::max());
+    CHECK_EQ(
+        static_cast<uint64_t>(fit->regions[1].offsetX) + fit->regions[1].width, std::numeric_limits<uint32_t>::max()
+    );
   }
 }
 

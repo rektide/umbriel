@@ -28,9 +28,8 @@ namespace umbriel {
 
     // Finds one pure momentary modifier evdev keycode per modifier bit (0..31) in `keymap`
     // for `layout`, preferring canonical physical modifier keys over XKB virtual aliases.
-    std::array<std::optional<uint32_t>, 32> discoverMomentaryModKeys(
-        xkb_keymap* keymap, xkb_layout_index_t layout, xkb_state* probeState
-    ) {
+    std::array<std::optional<uint32_t>, 32>
+    discoverMomentaryModKeys(xkb_keymap* keymap, xkb_layout_index_t layout, xkb_state* probeState) {
       std::array<std::optional<uint32_t>, 32> modKeyForBit{};
       const xkb_keycode_t minKey = xkb_keymap_min_keycode(keymap);
       const xkb_keycode_t maxKey = xkb_keymap_max_keycode(keymap);
@@ -48,8 +47,7 @@ namespace umbriel {
         const xkb_mod_mask_t depressed = xkb_state_serialize_mods(probeState, XKB_STATE_MODS_DEPRESSED);
         const xkb_mod_mask_t latched = xkb_state_serialize_mods(probeState, XKB_STATE_MODS_LATCHED);
         const xkb_mod_mask_t locked = xkb_state_serialize_mods(probeState, XKB_STATE_MODS_LOCKED);
-        const xkb_layout_index_t effectiveLayout =
-            xkb_state_serialize_layout(probeState, XKB_STATE_LAYOUT_EFFECTIVE);
+        const xkb_layout_index_t effectiveLayout = xkb_state_serialize_layout(probeState, XKB_STATE_LAYOUT_EFFECTIVE);
         xkb_state_update_key(probeState, xkbKey, XKB_KEY_UP);
         const xkb_mod_mask_t afterDepressed = xkb_state_serialize_mods(probeState, XKB_STATE_MODS_DEPRESSED);
         const xkb_mod_mask_t afterLatched = xkb_state_serialize_mods(probeState, XKB_STATE_MODS_LATCHED);
@@ -136,9 +134,8 @@ namespace umbriel {
 
   } // namespace
 
-  std::optional<KeysymLookupResult> lookupKeysym(
-      xkb_keymap* keymap, xkb_layout_index_t layout, xkb_keysym_t keysym, xkb_mod_mask_t lockedMods
-  ) {
+  std::optional<KeysymLookupResult>
+  lookupKeysym(xkb_keymap* keymap, xkb_layout_index_t layout, xkb_keysym_t keysym, xkb_mod_mask_t lockedMods) {
     if (keymap == nullptr || keysym == XKB_KEY_NoSymbol || layout >= xkb_keymap_num_layouts(keymap)) {
       return std::nullopt;
     }

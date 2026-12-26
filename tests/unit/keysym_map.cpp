@@ -138,9 +138,8 @@ UMBRIEL_TEST(overlappingShiftedKeysymsReferenceCountShiftCleanly) {
   KeysymMap map;
 
   // Press '!' -> synthesizes Shift + KEY_1.
-  const auto pressBang = map.press(
-      keymap.get(), 0, xkb_state_serialize_mods(state.get(), XKB_STATE_MODS_DEPRESSED), 0, XKB_KEY_exclam
-  );
+  const auto pressBang =
+      map.press(keymap.get(), 0, xkb_state_serialize_mods(state.get(), XKB_STATE_MODS_DEPRESSED), 0, XKB_KEY_exclam);
   CHECK(pressBang.has_value());
   if (!pressBang) {
     return;
@@ -155,9 +154,8 @@ UMBRIEL_TEST(overlappingShiftedKeysymsReferenceCountShiftCleanly) {
   CHECK_EQ(xkb_state_serialize_mods(state.get(), XKB_STATE_MODS_DEPRESSED), shiftMask);
 
   // Press '?' while '!' is held -> reuses owned Shift, increments refcount to 2, only presses KEY_SLASH.
-  const auto pressQuestion = map.press(
-      keymap.get(), 0, xkb_state_serialize_mods(state.get(), XKB_STATE_MODS_DEPRESSED), 0, XKB_KEY_question
-  );
+  const auto pressQuestion =
+      map.press(keymap.get(), 0, xkb_state_serialize_mods(state.get(), XKB_STATE_MODS_DEPRESSED), 0, XKB_KEY_question);
   CHECK(pressQuestion.has_value());
   if (!pressQuestion) {
     return;

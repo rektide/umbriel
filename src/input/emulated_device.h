@@ -25,9 +25,8 @@ namespace umbriel {
 
     // Initializes the wlr_keyboard with the source keyboard's keymap (preserving locked/group state) or falls back
     // to compiling fallbackNames. Does not register the device on the seat; callers may export keymap_fd first.
-    bool initialize(
-        wlr_keyboard* source, const XkbNames& fallbackNames, const char* name = "Umbriel emulated keyboard"
-    );
+    bool
+    initialize(wlr_keyboard* source, const XkbNames& fallbackNames, const char* name = "Umbriel emulated keyboard");
 
     bool initialized() const { return m_initialized; }
     bool isKeyPressed(uint32_t code) const { return m_keys.contains(code); }

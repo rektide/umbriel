@@ -136,21 +136,23 @@ namespace umbriel {
         if (phase != Phase::Started) {
           return nullptr;
         }
-        legacy = RemoteDesktopLegacyInput::create(RemoteDesktopLegacyInput::Host{
-            .sourceKeyboard = [this] { return owner.server.keyboards().layoutSource(); },
-            .fallbackXkbNames =
-                [this] {
-                  return resolveXkbNames(config().input.keyboard, nullptr, owner.server.keyboards().systemKeymap());
-                },
-            .addKeyboard = [this](wlr_input_device* device) { owner.server.addEmulatedKeyboard(device); },
-            .addPointer = [this](wlr_input_device* device) { owner.server.addEmulatedPointer(device); },
-            .canDeliver =
-                [this] {
-                  return phase == Phase::Started
-                      && !owner.blocked()
-                      && !owner.server.overlays().confirmationVisible();
-                },
-        });
+        legacy = RemoteDesktopLegacyInput::create(
+            RemoteDesktopLegacyInput::Host{
+                .sourceKeyboard = [this] { return owner.server.keyboards().layoutSource(); },
+                .fallbackXkbNames =
+                    [this] {
+                      return resolveXkbNames(config().input.keyboard, nullptr, owner.server.keyboards().systemKeymap());
+                    },
+                .addKeyboard = [this](wlr_input_device* device) { owner.server.addEmulatedKeyboard(device); },
+                .addPointer = [this](wlr_input_device* device) { owner.server.addEmulatedPointer(device); },
+                .canDeliver =
+                    [this] {
+                      return phase == Phase::Started
+                          && !owner.blocked()
+                          && !owner.server.overlays().confirmationVisible();
+                    },
+            }
+        );
         return legacy.get();
       }
 
@@ -460,8 +462,7 @@ namespace umbriel {
         }
         prompt.persistMode = persistMode;
         prompt.restoredInput = restoredInput;
-        prompt.canRemember = !restoredInput
-            && ((persistMode == 1 && !applicationInstance.empty()) || persistMode == 2);
+        prompt.canRemember = !restoredInput && ((persistMode == 1 && !applicationInstance.empty()) || persistMode == 2);
 
         phase = Phase::Reviewing;
         owner.authorize(id, std::move(prompt));
@@ -527,9 +528,7 @@ namespace umbriel {
           approvedDevices = grant.capabilities;
           phase = Phase::Started;
           if (grant.persistMode != 0 && !grant.token.empty()) {
-            umbriel_remote_desktop_session_v1_send_grant(
-                resource, serial, grant.persistMode, grant.token.c_str()
-            );
+            umbriel_remote_desktop_session_v1_send_grant(resource, serial, grant.persistMode, grant.token.c_str());
             scrubRemoteDesktopSecret(grant.token);
           }
           umbriel_remote_desktop_session_v1_send_started(
@@ -539,9 +538,8 @@ namespace umbriel {
         }
 
         if (rememberApproved) {
-          const auto result = owner.permissionStore.issue(
-              application, approvedDevices, persistMode, peerId, applicationInstance
-          );
+          const auto result =
+              owner.permissionStore.issue(application, approvedDevices, persistMode, peerId, applicationInstance);
           if (!result) {
             kLog.error("unable to save remote desktop permission; session was not started");
             umbriel_remote_desktop_session_v1_send_started(
@@ -792,9 +790,7 @@ namespace umbriel {
           || (server.session() != nullptr && !server.session()->active);
     }
 
-    bool inputCaptureActive() const {
-      return server.inputCapture() != nullptr && server.inputCapture()->active();
-    }
+    bool inputCaptureActive() const { return server.inputCapture() != nullptr && server.inputCapture()->active(); }
 
     bool reviewConflict() const {
       return server.overlays().confirmationVisible()
@@ -813,14 +809,16 @@ namespace umbriel {
         if (box.width <= 0 || box.height <= 0) {
           continue;
         }
-        boxes.push_back(LogicalOutputBox{
-            .name = lo->output->name != nullptr ? lo->output->name : "",
-            .x = box.x,
-            .y = box.y,
-            .width = box.width,
-            .height = box.height,
-            .scale = lo->output->scale,
-        });
+        boxes.push_back(
+            LogicalOutputBox{
+                .name = lo->output->name != nullptr ? lo->output->name : "",
+                .x = box.x,
+                .y = box.y,
+                .width = box.width,
+                .height = box.height,
+                .scale = lo->output->scale,
+            }
+        );
       }
       const auto layout = buildEisLogicalLayout(boxes);
       return layout.has_value() && layout->valid();
@@ -1003,62 +1001,40 @@ namespace umbriel {
   const struct umbriel_remote_desktop_manager_v1_interface RemoteDesktop::Impl::kManager{
       .destroy = destroyResource,
       .create_session = createSession,
-      .expire_scope =
-          [](wl_client* client, wl_resource* resource, const char* instance) {
-            auto* owner = static_cast<Impl*>(wl_resource_get_user_data(resource));
-            if (instance != nullptr) {
-              owner->expireScope(client, instance);
-            }
-          },
+      .expire_scope = [](wl_client* client, wl_resource* resource, const char* instance) {
+        auto* owner = static_cast<Impl*>(wl_resource_get_user_data(resource));
+        if (instance != nullptr) {
+          owner->expireScope(client, instance);
+        }
+      },
   };
 
   const struct umbriel_remote_desktop_session_v1_interface RemoteDesktop::Impl::kSession{
       .destroy = destroyResource,
-      .set_persistence =
-          [](wl_client*, wl_resource* resource, uint32_t mode, const char* credential, const char* instance) {
-            sessionFrom(resource).setPersistence(mode, credential, instance);
-          },
-      .add_monitor =
-          [](wl_client*, wl_resource* resource, wl_resource* output, const char* mappingId, int32_t x, int32_t y,
-             uint32_t width, uint32_t height) {
-            sessionFrom(resource).addMonitor(output, mappingId, x, y, width, height);
-          },
-      .prepare =
-          [](wl_client*, wl_resource* resource, uint32_t serial, const char* application, uint32_t devices) {
-            sessionFrom(resource).prepare(serial, application, devices);
-          },
-      .commit =
-          [](wl_client*, wl_resource* resource, uint32_t serial) { sessionFrom(resource).commit(serial); },
-      .connect_eis =
-          [](wl_client*, wl_resource* resource, uint32_t serial) { sessionFrom(resource).connectEis(serial); },
-      .motion =
-          [](wl_client*, wl_resource* resource, wl_fixed_t dx, wl_fixed_t dy) {
-            sessionFrom(resource).notifyMotion(dx, dy);
-          },
-      .motion_absolute =
-          [](wl_client*, wl_resource* resource, uint32_t monitorIndex, wl_fixed_t x, wl_fixed_t y) {
-            sessionFrom(resource).notifyMotionAbsolute(monitorIndex, x, y);
-          },
-      .button =
-          [](wl_client*, wl_resource* resource, uint32_t code, uint32_t state) {
-            sessionFrom(resource).notifyButton(code, state);
-          },
-      .axis =
-          [](wl_client*, wl_resource* resource, wl_fixed_t dx, wl_fixed_t dy, uint32_t finish) {
-            sessionFrom(resource).notifyAxis(dx, dy, finish);
-          },
-      .axis_discrete =
-          [](wl_client*, wl_resource* resource, uint32_t axis, int32_t steps) {
-            sessionFrom(resource).notifyAxisDiscrete(axis, steps);
-          },
-      .keycode =
-          [](wl_client*, wl_resource* resource, uint32_t code, uint32_t state) {
-            sessionFrom(resource).notifyKeycode(code, state);
-          },
-      .keysym =
-          [](wl_client*, wl_resource* resource, uint32_t symbol, uint32_t state) {
-            sessionFrom(resource).notifyKeysym(symbol, state);
-          },
+      .set_persistence = [](wl_client*, wl_resource* resource, uint32_t mode, const char* credential,
+                            const char* instance) { sessionFrom(resource).setPersistence(mode, credential, instance); },
+      .add_monitor = [](wl_client*, wl_resource* resource, wl_resource* output, const char* mappingId, int32_t x,
+                        int32_t y, uint32_t width,
+                        uint32_t height) { sessionFrom(resource).addMonitor(output, mappingId, x, y, width, height); },
+      .prepare = [](wl_client*, wl_resource* resource, uint32_t serial, const char* application,
+                    uint32_t devices) { sessionFrom(resource).prepare(serial, application, devices); },
+      .commit = [](wl_client*, wl_resource* resource, uint32_t serial) { sessionFrom(resource).commit(serial); },
+      .connect_eis = [](wl_client*, wl_resource* resource,
+                        uint32_t serial) { sessionFrom(resource).connectEis(serial); },
+      .motion = [](wl_client*, wl_resource* resource, wl_fixed_t dx,
+                   wl_fixed_t dy) { sessionFrom(resource).notifyMotion(dx, dy); },
+      .motion_absolute = [](wl_client*, wl_resource* resource, uint32_t monitorIndex, wl_fixed_t x,
+                            wl_fixed_t y) { sessionFrom(resource).notifyMotionAbsolute(monitorIndex, x, y); },
+      .button = [](wl_client*, wl_resource* resource, uint32_t code,
+                   uint32_t state) { sessionFrom(resource).notifyButton(code, state); },
+      .axis = [](wl_client*, wl_resource* resource, wl_fixed_t dx, wl_fixed_t dy,
+                 uint32_t finish) { sessionFrom(resource).notifyAxis(dx, dy, finish); },
+      .axis_discrete = [](wl_client*, wl_resource* resource, uint32_t axis,
+                          int32_t steps) { sessionFrom(resource).notifyAxisDiscrete(axis, steps); },
+      .keycode = [](wl_client*, wl_resource* resource, uint32_t code,
+                    uint32_t state) { sessionFrom(resource).notifyKeycode(code, state); },
+      .keysym = [](wl_client*, wl_resource* resource, uint32_t symbol,
+                   uint32_t state) { sessionFrom(resource).notifyKeysym(symbol, state); },
   };
 
   bool RemoteDesktop::visible(Server& server, const wl_client* client) {

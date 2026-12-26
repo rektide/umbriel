@@ -1,6 +1,5 @@
-#include "input/eis.h"
-
 #include "check.h"
+#include "input/eis.h"
 #include "input/keyboard_layout.h"
 
 #include <algorithm>
@@ -131,11 +130,10 @@ namespace {
                 ++xwaylandMapCalls;
                 return 2.0;
               },
-          .xwaylandMapAbsolute =
-              [this](double, double) -> std::optional<NormalizedPoint> {
-                ++xwaylandMapCalls;
-                return std::nullopt;
-              },
+          .xwaylandMapAbsolute = [this](double, double) -> std::optional<NormalizedPoint> {
+            ++xwaylandMapCalls;
+            return std::nullopt;
+          },
       };
       eis = std::make_unique<EisInput>(std::move(host));
       eis->setAuthenticate([this](pid_t) {
@@ -338,12 +336,14 @@ namespace {
             break;
           }
           case EI_EVENT_KEYBOARD_MODIFIERS:
-            modifierEvents.push_back(ObservedModifiers{
-                .depressed = ei_event_keyboard_get_xkb_mods_depressed(event),
-                .latched = ei_event_keyboard_get_xkb_mods_latched(event),
-                .locked = ei_event_keyboard_get_xkb_mods_locked(event),
-                .group = ei_event_keyboard_get_xkb_group(event),
-            });
+            modifierEvents.push_back(
+                ObservedModifiers{
+                    .depressed = ei_event_keyboard_get_xkb_mods_depressed(event),
+                    .latched = ei_event_keyboard_get_xkb_mods_latched(event),
+                    .locked = ei_event_keyboard_get_xkb_mods_locked(event),
+                    .group = ei_event_keyboard_get_xkb_group(event),
+                }
+            );
             break;
           default:
             break;
@@ -369,14 +369,16 @@ namespace {
             break;
           }
           const char* id = ei_region_get_mapping_id(region);
-          result.push_back(EiRegionInfo{
-              .mappingId = id != nullptr ? id : "",
-              .x = ei_region_get_x(region),
-              .y = ei_region_get_y(region),
-              .width = ei_region_get_width(region),
-              .height = ei_region_get_height(region),
-              .scale = ei_region_get_physical_scale(region),
-          });
+          result.push_back(
+              EiRegionInfo{
+                  .mappingId = id != nullptr ? id : "",
+                  .x = ei_region_get_x(region),
+                  .y = ei_region_get_y(region),
+                  .width = ei_region_get_width(region),
+                  .height = ei_region_get_height(region),
+                  .scale = ei_region_get_physical_scale(region),
+              }
+          );
         }
         return result;
       }
@@ -868,7 +870,8 @@ UMBRIEL_TEST(idleRebuildReentrantCloseDefersEndpointTeardownCleanly) {
   CHECK(!conn->endpoint.active());
   CHECK_EQ(disconnects, 1);
   // Both KEY_A and BTN_LEFT must be released cleanly, and no replacement keyboard should be added.
-  const auto releasedA = std::ranges::count_if(f.keys, [](const ObservedKey& k) { return k.keycode == KEY_A && !k.pressed; });
+  const auto releasedA =
+      std::ranges::count_if(f.keys, [](const ObservedKey& k) { return k.keycode == KEY_A && !k.pressed; });
   CHECK_EQ(releasedA, 1);
   CHECK_EQ(f.buttons.size(), 2U);
   CHECK(!f.buttons[1].pressed);

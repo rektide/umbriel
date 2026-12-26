@@ -79,16 +79,18 @@ namespace umbriel {
           || offsetY > kMaxUint32 - height) {
         return std::nullopt;
       }
-      result.regions.push_back(EisLogicalRegion{
-          .mappingId = box->name,
-          .offsetX = static_cast<uint32_t>(offsetX),
-          .offsetY = static_cast<uint32_t>(offsetY),
-          .width = static_cast<uint32_t>(width),
-          .height = static_cast<uint32_t>(height),
-          .physicalScale = box->scale,
-          .logicalX = box->x,
-          .logicalY = box->y,
-      });
+      result.regions.push_back(
+          EisLogicalRegion{
+              .mappingId = box->name,
+              .offsetX = static_cast<uint32_t>(offsetX),
+              .offsetY = static_cast<uint32_t>(offsetY),
+              .width = static_cast<uint32_t>(width),
+              .height = static_cast<uint32_t>(height),
+              .physicalScale = box->scale,
+              .logicalX = box->x,
+              .logicalY = box->y,
+          }
+      );
     }
     return result;
   }

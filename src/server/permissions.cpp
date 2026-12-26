@@ -552,8 +552,7 @@ namespace umbriel {
     if (confirm->kind() == QuitConfirm::Kind::RemoteDesktop) {
       // Require a fresh physical press; repeats, held keys, virtual keyboards, and keybinds cannot answer.
       if (!fromVirtualKeyboard && freshPress) {
-        const bool rememberRemote =
-            confirm->canRememberRemoteDesktop()
+        const bool rememberRemote = confirm->canRememberRemoteDesktop()
             && std::ranges::any_of(keysyms, [](uint32_t sym) { return sym == XKB_KEY_r || sym == XKB_KEY_R; });
         if (rememberRemote) {
           confirmRemoteDesktop(true);

@@ -347,8 +347,7 @@ namespace umbriel {
       std::string_view application, uint32_t capabilities, uint32_t persistMode, uint64_t peerId,
       std::string_view applicationInstance
   ) {
-    if (persistMode == 0
-        || !validCommonRequest(application, capabilities, persistMode, peerId, applicationInstance)) {
+    if (persistMode == 0 || !validCommonRequest(application, capabilities, persistMode, peerId, applicationInstance)) {
       return std::unexpected(RemoteDesktopCommitError::InvalidOrConsumed);
     }
 

@@ -48,7 +48,9 @@ namespace umbriel {
           .confirmationVisible = [&server] { return server.overlays().confirmationVisible(); },
           .sourceKeyboard = [&server] { return server.keyboards().layoutSource(); },
           .fallbackXkbNames =
-              [&server] { return resolveXkbNames(config().input.keyboard, nullptr, server.keyboards().systemKeymap()); },
+              [&server] {
+                return resolveXkbNames(config().input.keyboard, nullptr, server.keyboards().systemKeymap());
+              },
           .addKeyboard = [&server](wlr_input_device* device) { server.addEmulatedKeyboard(device); },
           .addPointer = [&server](wlr_input_device* device) { server.addEmulatedPointer(device); },
           .logicalOutputs =
@@ -64,14 +66,16 @@ namespace umbriel {
                   if (box.width <= 0 || box.height <= 0) {
                     continue;
                   }
-                  boxes.push_back(LogicalOutputBox{
-                      .name = output->output->name != nullptr ? output->output->name : "",
-                      .x = box.x,
-                      .y = box.y,
-                      .width = box.width,
-                      .height = box.height,
-                      .scale = output->output->scale,
-                  });
+                  boxes.push_back(
+                      LogicalOutputBox{
+                          .name = output->output->name != nullptr ? output->output->name : "",
+                          .x = box.x,
+                          .y = box.y,
+                          .width = box.width,
+                          .height = box.height,
+                          .scale = output->output->scale,
+                      }
+                  );
                 }
                 return boxes;
               },
@@ -99,48 +103,48 @@ namespace umbriel {
                     continue;
                   }
                   const auto mapped = xwayland->outputs().region(output->output, box.x, box.y);
-                  regions.push_back(EisInput::XwaylandRegionInfo{
-                      .mappingId = output->output->name != nullptr ? output->output->name : "",
-                      .offsetX = static_cast<uint32_t>(mapped.x.x),
-                      .offsetY = static_cast<uint32_t>(mapped.x.y),
-                      .width = static_cast<uint32_t>(mapped.x.width),
-                      .height = static_cast<uint32_t>(mapped.x.height),
-                  });
+                  regions.push_back(
+                      EisInput::XwaylandRegionInfo{
+                          .mappingId = output->output->name != nullptr ? output->output->name : "",
+                          .offsetX = static_cast<uint32_t>(mapped.x.x),
+                          .offsetY = static_cast<uint32_t>(mapped.x.y),
+                          .width = static_cast<uint32_t>(mapped.x.width),
+                          .height = static_cast<uint32_t>(mapped.x.height),
+                      }
+                  );
                 }
                 return regions;
               },
-          .xwaylandRelativeScale =
-              [&server]() -> double {
-                if (Xwayland* xwayland = server.xwayland()) {
-                  const wlr_cursor* cursor = server.cursor()->wlr();
-                  wlr_output* output = wlr_output_layout_output_at(server.outputLayout(), cursor->x, cursor->y);
-                  return xwayland->outputs().region(output, cursor->x, cursor->y).scale;
-                }
-                return 1.0;
-              },
-          .xwaylandMapAbsolute =
-              [&server](double x, double y) -> std::optional<NormalizedPoint> {
-                wlr_box layout{};
-                wlr_output_layout_get_box(server.outputLayout(), nullptr, &layout);
-                if (!std::isfinite(x) || !std::isfinite(y) || layout.width <= 0 || layout.height <= 0) {
-                  return std::nullopt;
-                }
-                Xwayland* xwayland = server.xwayland();
-                if (xwayland == nullptr
-                    || x < std::numeric_limits<int>::min()
-                    || x > std::numeric_limits<int>::max()
-                    || y < std::numeric_limits<int>::min()
-                    || y > std::numeric_limits<int>::max()) {
-                  return std::nullopt;
-                }
-                const auto mapped = xwayland->outputs().regionAtX(x, y);
-                const double logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
-                const double logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;
-                return NormalizedPoint{
-                    .x = (logicalX - layout.x) / layout.width,
-                    .y = (logicalY - layout.y) / layout.height,
-                };
-              },
+          .xwaylandRelativeScale = [&server]() -> double {
+            if (Xwayland* xwayland = server.xwayland()) {
+              const wlr_cursor* cursor = server.cursor()->wlr();
+              wlr_output* output = wlr_output_layout_output_at(server.outputLayout(), cursor->x, cursor->y);
+              return xwayland->outputs().region(output, cursor->x, cursor->y).scale;
+            }
+            return 1.0;
+          },
+          .xwaylandMapAbsolute = [&server](double x, double y) -> std::optional<NormalizedPoint> {
+            wlr_box layout{};
+            wlr_output_layout_get_box(server.outputLayout(), nullptr, &layout);
+            if (!std::isfinite(x) || !std::isfinite(y) || layout.width <= 0 || layout.height <= 0) {
+              return std::nullopt;
+            }
+            Xwayland* xwayland = server.xwayland();
+            if (xwayland == nullptr
+                || x < std::numeric_limits<int>::min()
+                || x > std::numeric_limits<int>::max()
+                || y < std::numeric_limits<int>::min()
+                || y > std::numeric_limits<int>::max()) {
+              return std::nullopt;
+            }
+            const auto mapped = xwayland->outputs().regionAtX(x, y);
+            const double logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
+            const double logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;
+            return NormalizedPoint{
+                .x = (logicalX - layout.x) / layout.width,
+                .y = (logicalY - layout.y) / layout.height,
+            };
+          },
       };
     }
 
@@ -1134,9 +1138,7 @@ namespace umbriel {
         if (device != nullptr && device->keyboard.initialized()) {
           if (device->keyboard.syncLocks(modifiers.locked, modifiers.group) && !portal->closed) {
             const auto& own = device->keyboard.modifiers();
-            eis_device_keyboard_send_xkb_modifiers(
-                device->handle, own.depressed, own.latched, own.locked, own.group
-            );
+            eis_device_keyboard_send_xkb_modifiers(device->handle, own.depressed, own.latched, own.locked, own.group);
           }
         }
       }

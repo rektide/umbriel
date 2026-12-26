@@ -1,6 +1,5 @@
-#include "scene/quit_confirm.h"
-
 #include "check.h"
+#include "scene/quit_confirm.h"
 // clang-format off
 #include "wlr.h"
 // clang-format on
@@ -98,8 +97,10 @@ UMBRIEL_TEST(longAndControlCharacterLabelsAreSanitizedAndTruncated) {
   const std::string expectedApp = "app?name?" + std::string(55, 'x') + "...";
   const RemoteDesktopPromptText freshText = formatRemoteDesktopPrompt(freshPrompt);
   CHECK(freshText.detail.starts_with(
-      "Allow '" + expectedApp + "' to use the keyboard and pointer on the entire desktop?\n"
-      "Sharing DP-1?fake, HDMI-A-1 only.\n"
+      "Allow '"
+      + expectedApp
+      + "' to use the keyboard and pointer on the entire desktop?\n"
+        "Sharing DP-1?fake, HDMI-A-1 only.\n"
   ));
 
   const RemoteDesktopPrompt restoredPrompt{
@@ -113,8 +114,10 @@ UMBRIEL_TEST(longAndControlCharacterLabelsAreSanitizedAndTruncated) {
   const RemoteDesktopPromptText restoredText = formatRemoteDesktopPrompt(restoredPrompt);
   CHECK_EQ(restoredText.heading, "Allow screen sharing?");
   CHECK(restoredText.detail.starts_with(
-      "Share HEADLESS-1 with '" + expectedApp + "'?\n"
-      "Remembered keyboard and pointer control covers the entire desktop.\n"
+      "Share HEADLESS-1 with '"
+      + expectedApp
+      + "'?\n"
+        "Remembered keyboard and pointer control covers the entire desktop.\n"
   ));
 }
 
@@ -215,7 +218,9 @@ UMBRIEL_TEST(noFitOnFirstOutputFallsBackToSecondFittingOutputWithExactPrompt) {
   ));
   CHECK(outcome.renderedText.detail.contains("R remembers control only until you revoke it."));
   CHECK(outcome.renderedMarkup.contains("Allow remote desktop control?"));
-  CHECK(outcome.renderedMarkup.contains("Allow &apos;voxl&apos; to use the keyboard and pointer on the entire desktop?"));
+  CHECK(
+      outcome.renderedMarkup.contains("Allow &apos;voxl&apos; to use the keyboard and pointer on the entire desktop?")
+  );
   CHECK(outcome.renderedMarkup.contains("Sharing HEADLESS-1, DP-2 only."));
   CHECK(outcome.renderedMarkup.contains("R remembers control only until you revoke it."));
 
@@ -254,10 +259,11 @@ UMBRIEL_TEST(constructionFailureAfterTreeCreationFailsTerminallyWithoutRetryOrEm
     int bufferCalls = 0;
     ConfirmPanelOps ops{
         .renderText = {},
-        .createTree = [&](wlr_scene_tree* p) {
-          ++treeCalls;
-          return wlr_scene_tree_create(p);
-        },
+        .createTree =
+            [&](wlr_scene_tree* p) {
+              ++treeCalls;
+              return wlr_scene_tree_create(p);
+            },
         .createBorder = [&](wlr_scene_tree* t, const float inner[4], const float outer[4]) -> wlr_scene_border* {
           ++borderCalls;
           if (failStage == 0 && borderCalls == 1) {

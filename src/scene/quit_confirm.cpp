@@ -85,9 +85,7 @@ namespace {
 namespace umbriel {
 
   bool canRememberRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt) {
-    return !prompt.restoredInput
-        && prompt.canRemember
-        && (prompt.persistMode == 1 || prompt.persistMode == 2);
+    return !prompt.restoredInput && prompt.canRemember && (prompt.persistMode == 1 || prompt.persistMode == 2);
   }
 
   RemoteDesktopPromptText formatRemoteDesktopPrompt(const RemoteDesktopPrompt& prompt) {
@@ -119,21 +117,19 @@ namespace umbriel {
                                "Any other key or click denies it.";
     if (canRememberRemoteDesktopPrompt(prompt)) {
       if (prompt.persistMode == 1) {
-        choices = prompt.monitors.empty()
-            ? "Enter allows once.\n"
-              "R remembers control while the application runs.\n"
-              "Any other key or click denies it."
-            : "Enter allows once.\n"
-              "R remembers control only while the application runs.\n"
-              "Any other key or click denies it.";
+        choices = prompt.monitors.empty() ? "Enter allows once.\n"
+                                            "R remembers control while the application runs.\n"
+                                            "Any other key or click denies it."
+                                          : "Enter allows once.\n"
+                                            "R remembers control only while the application runs.\n"
+                                            "Any other key or click denies it.";
       } else if (prompt.persistMode == 2) {
-        choices = prompt.monitors.empty()
-            ? "Enter allows once.\n"
-              "R remembers control until you revoke it.\n"
-              "Any other key or click denies it."
-            : "Enter allows once.\n"
-              "R remembers control only until you revoke it.\n"
-              "Any other key or click denies it.";
+        choices = prompt.monitors.empty() ? "Enter allows once.\n"
+                                            "R remembers control until you revoke it.\n"
+                                            "Any other key or click denies it."
+                                          : "Enter allows once.\n"
+                                            "R remembers control only until you revoke it.\n"
+                                            "Any other key or click denies it.";
       }
     }
     result.detail = std::format(
@@ -148,8 +144,8 @@ namespace umbriel {
   }
 
   std::optional<RemoteDesktopPromptLayout> layoutRemoteDesktopPrompt(
-      const RemoteDesktopPrompt& prompt, int usableWidth, int usableHeight, double scale,
-      std::string_view headingColor, std::string_view textColor
+      const RemoteDesktopPrompt& prompt, int usableWidth, int usableHeight, double scale, std::string_view headingColor,
+      std::string_view textColor
   ) {
     if (!std::isfinite(scale) || scale <= 0.0) {
       return std::nullopt;
@@ -168,8 +164,8 @@ namespace umbriel {
 
     const RemoteDesktopPromptText formatted = formatRemoteDesktopPrompt(prompt);
     std::string markup = std::format(
-        "<span size='14pt' weight='bold' foreground='{}'>{}</span>\n\n<span foreground='{}'>{}</span>",
-        headingColor, formatted.heading, textColor, escapeMarkup(formatted.detail)
+        "<span size='14pt' weight='bold' foreground='{}'>{}</span>\n\n<span foreground='{}'>{}</span>", headingColor,
+        formatted.heading, textColor, escapeMarkup(formatted.detail)
     );
     TextBufferParams params{
         .markup = std::move(markup),
@@ -242,9 +238,9 @@ namespace umbriel {
 
     float panelColor[4]{};
     premultiplied(panelColor, colors.background, 1.0F);
-    wlr_scene_rect* panelRect =
-        ops.createRect ? ops.createRect(scene.tree, rendered.logicalWidth, rendered.logicalHeight, panelColor)
-                       : wlr_scene_rect_create(scene.tree, rendered.logicalWidth, rendered.logicalHeight, panelColor);
+    wlr_scene_rect* panelRect = ops.createRect
+        ? ops.createRect(scene.tree, rendered.logicalWidth, rendered.logicalHeight, panelColor)
+        : wlr_scene_rect_create(scene.tree, rendered.logicalWidth, rendered.logicalHeight, panelColor);
     if (panelRect == nullptr) {
       wlr_buffer_drop(rendered.buffer);
       scene.clear();
@@ -444,10 +440,7 @@ namespace umbriel {
   }
 
   bool QuitConfirm::hostsRemoteDesktopOn(const wlr_output* output) const {
-    return output != nullptr
-        && visible()
-        && m_kind == Kind::RemoteDesktop
-        && m_remoteDesktopOutput == output;
+    return output != nullptr && visible() && m_kind == Kind::RemoteDesktop && m_remoteDesktopOutput == output;
   }
 
   bool QuitConfirm::onOutputRemoved(const wlr_output* output) {
@@ -592,9 +585,7 @@ namespace umbriel {
     const bool spaced = m_kind == Kind::InputCapture || m_kind == Kind::RemoteDesktop;
     std::string markup =
         std::format("<span size='14pt' weight='bold' foreground='{}'>{}</span>", headingColor, heading);
-    markup += std::format(
-        "{}<span foreground='{}'>{}</span>", spaced ? "\n\n" : "\n", textColor, escapeMarkup(detail)
-    );
+    markup += std::format("{}<span foreground='{}'>{}</span>", spaced ? "\n\n" : "\n", textColor, escapeMarkup(detail));
     TextBufferResult rendered = renderTextBuffer({
         .markup = std::move(markup),
         .font = "monospace 11",
@@ -648,15 +639,17 @@ namespace umbriel {
         return;
       }
       const wlr_box area = effectiveUsableArea(*owner);
-      candidates.push_back(RemoteDesktopCandidateOutput{
-          .output = output,
-          .x = area.x,
-          .y = area.y,
-          .width = area.width,
-          .height = area.height,
-          .scale = output->scale,
-          .enabled = true,
-      });
+      candidates.push_back(
+          RemoteDesktopCandidateOutput{
+              .output = output,
+              .x = area.x,
+              .y = area.y,
+              .width = area.width,
+              .height = area.height,
+              .scale = output->scale,
+              .enabled = true,
+          }
+      );
     };
 
     wlr_output* preferred = m_server.preferredOutput();
@@ -678,9 +671,7 @@ namespace umbriel {
   }
 
   bool QuitConfirm::renderPanel(TextBufferResult rendered, const wlr_box& outputBox, bool haveOutput) {
-    return buildConfirmPanelScene(
-        m_scene, m_parent, rendered, outputBox, haveOutput, m_kind == Kind::SessionQuit
-    );
+    return buildConfirmPanelScene(m_scene, m_parent, rendered, outputBox, haveOutput, m_kind == Kind::SessionQuit);
   }
 
 } // namespace umbriel

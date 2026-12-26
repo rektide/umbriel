@@ -40,9 +40,8 @@ namespace umbriel {
         .options = fallbackNames.options.empty() ? nullptr : fallbackNames.options.c_str(),
     };
     xkb_context* xkbContext = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    xkb_keymap* keymap = xkbContext == nullptr
-        ? nullptr
-        : xkb_keymap_new_from_names(xkbContext, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    xkb_keymap* keymap =
+        xkbContext == nullptr ? nullptr : xkb_keymap_new_from_names(xkbContext, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
     bool ok = false;
     if (keymap != nullptr) {
       ok = wlr_keyboard_set_keymap(&m_keyboard, keymap);

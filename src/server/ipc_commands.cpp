@@ -308,9 +308,7 @@ namespace umbriel {
       return nlohmann::json{{"err", "remote desktop unavailable"}};
     }
     if (!remote->revokePermission(args.front())) {
-      return nlohmann::json{
-          {"err", "unable to revoke remote desktop permission (invalid id or state write failed)"}
-      };
+      return nlohmann::json{{"err", "unable to revoke remote desktop permission (invalid id or state write failed)"}};
     }
     return nlohmann::json{{"ok", true}};
   }

@@ -225,7 +225,8 @@ namespace {
       .closed = onClosed,
   };
 
-  void outputGeometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
+  void
+  outputGeometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
   void outputMode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {}
   void outputDone(void*, wl_output*) {}
   void outputScale(void*, wl_output*, int32_t) {}
@@ -361,9 +362,7 @@ namespace {
         std::println("add-monitor-error no-output");
         return;
       }
-      umbriel_remote_desktop_session_v1_add_monitor(
-          ctx.proxy, out->proxy, outputName.c_str(), x, y, width, height
-      );
+      umbriel_remote_desktop_session_v1_add_monitor(ctx.proxy, out->proxy, outputName.c_str(), x, y, width, height);
       std::println("monitor-added session={} name={}", ctx.name, outputName);
     } else if (action == "prepare") {
       uint32_t devices = 3;
@@ -478,9 +477,7 @@ namespace {
       input >> dx >> dy >> finish;
       SessionCtx* ctx = state.active();
       if (ctx != nullptr && ctx->proxy != nullptr) {
-        umbriel_remote_desktop_session_v1_axis(
-            ctx->proxy, wl_fixed_from_double(dx), wl_fixed_from_double(dy), finish
-        );
+        umbriel_remote_desktop_session_v1_axis(ctx->proxy, wl_fixed_from_double(dx), wl_fixed_from_double(dy), finish);
         std::println("notify-axis-sent session={}", ctx->name);
       }
     } else if (action == "notify-axis-discrete") {

@@ -33,7 +33,8 @@ namespace {
     );
   }
 
-  std::string document(std::string_view records, std::string_view vendor = "umbriel-remote-desktop", unsigned version = 1) {
+  std::string
+  document(std::string_view records, std::string_view vendor = "umbriel-remote-desktop", unsigned version = 1) {
     return std::format(R"({{"vendor":"{}","version":{},"grants":[{}]}})", vendor, version, records);
   }
 
