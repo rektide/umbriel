@@ -1122,6 +1122,7 @@ core_sources = files(
   'src/server/event_pacer.cpp',
   'src/server/ipc.cpp',
   'src/server/ipc_commands.cpp',
+  'src/server/ipc_layout.cpp',
   'src/server/output_preview.cpp',
   'src/server/keyboards.cpp',
 )
