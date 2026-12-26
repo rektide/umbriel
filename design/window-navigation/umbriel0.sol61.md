@@ -37,7 +37,7 @@ curve = "0.42,0,0.58,1"
 
 The master `[animation] enabled` must also be true. The Bézier gives a deliberate acceleration/deceleration ramp; 650 ms is an illustrative starting value, not a recommendation proven by testing. `center_focused = "always"` centers the destination; omit it or use `"never"` for minimum movement sufficient to reveal it.
 
-Alternative: `curve = "spring:1,500"` uses a critically damped spring; its stiffness determines its length, so `duration_ms` does not control that case. Named custom Béziers and springs also exist. See [animation configuration](/docs/user/animation.md#curves) and [scrolling settings](/docs/user/layout.md#settings).
+Alternative: `curve = "spring:1,500"` uses a critically damped spring; its stiffness determines its length, so `duration_ms` does not control that case. Named custom Béziers and springs also exist. See [animation configuration](/docs/user/animation.md#curves) and [scrolling settings](https://github.com/noctalia-dev/umbriel/blob/51e6528e/docs/user/layout.md#settings).
 
 Tradeoffs already visible in the source:
 
@@ -74,7 +74,7 @@ The user's wording leaves a meaningful design choice open. Do not silently choos
 
 A target several viewports away cannot both retain its ordinary strip position and stay visible throughout a continuous pan. A moving ring, intermediate selection, and a target proxy solve different problems.
 
-Existing `animation.border` animates each window's border **color**, not a ring traveling between windows. Custom GLSL shaders operate on bounded rendering targets and do not change layout, input coordinates, or focus ([border event](/docs/user/animation.md#event-tables), [shader composition limits](/docs/user/animation.md#targets-and-composition)). They are not a general navigation scripting escape hatch.
+Existing `animation.border` animates each window's border **color**, not a ring traveling between windows. Custom GLSL shaders operate on bounded rendering targets and do not change layout, input coordinates, or focus ([border event](/docs/user/animation.md#event-tables), [shader composition limits](https://github.com/noctalia-dev/umbriel/blob/51e6528e/docs/user/animation.md#targets-and-composition)). They are not a general navigation scripting escape hatch.
 
 ## Suggested upstream-friendly boundary, not an implementation commitment
 
@@ -103,15 +103,15 @@ Cross-workspace navigation adds a separate workspace slide; cross-output navigat
 3. Choose which leading-focus interpretation is intended before drafting a patch.
 4. If distinct navigation settings or distance-sensitive speed are needed, design that coherent compositor slice before adding an indicator.
 
-Future checks should measure mid-flight presentation, spacing, indicator visibility, input-focus policy, and retargeting—not only final target geometry. The existing [layout-animation harness](/tests/harness/checks/170_layout_animation.sh) explicitly says it cannot watch an animation mid-flight, so passing it would not establish the desired experience.
+Future checks should measure mid-flight presentation, spacing, indicator visibility, input-focus policy, and retargeting—not only final target geometry. The existing [layout-animation harness](https://github.com/noctalia-dev/umbriel/blob/51e6528e/tests/harness/checks/170_layout_animation.sh) explicitly says it cannot watch an animation mid-flight, so passing it would not establish the desired experience.
 
 ## Cross-references
 
 - [User IPC guide](/docs/user/ipc.md): exact external control and geometry-reporting contracts; explains why an outside frame-driven controller is not currently supported.
 - [User animation guide](/docs/user/animation.md): configurable ramps already exist, including the monotonic projection caveat and shader limits.
-- [Overview rendering](/docs/design/overview-rendering.md#animation-ownership): prior art for separating selection and keyboard delivery while coordinating a reveal with another visual timeline. It does not establish that ordinary navigation already has a leading indicator.
-- [Border rendering](/docs/design/border-rendering.md#scene-lifecycle): existing decoration primitive and focus-color lifecycle; useful implementation material for a future standalone indicator, not proof one already exists.
-- [Scrolling layout](/docs/user/layout.md#scrolling-layout): destination framing and the relation between strip axis and workspace axis.
+- [Overview rendering](https://github.com/noctalia-dev/umbriel/blob/51e6528e/docs/design/overview-rendering.md#animation-ownership): prior art for separating selection and keyboard delivery while coordinating a reveal with another visual timeline. It does not establish that ordinary navigation already has a leading indicator.
+- [Border rendering](https://github.com/noctalia-dev/umbriel/blob/51e6528e/docs/design/border-rendering.md#scene-lifecycle): existing decoration primitive and focus-color lifecycle; useful implementation material for a future standalone indicator, not proof one already exists.
+- [Scrolling layout](https://github.com/noctalia-dev/umbriel/blob/51e6528e/docs/user/layout.md#scrolling-layout): destination framing and the relation between strip axis and workspace axis.
 
 No compositor code or user configuration has been changed, and no visual/runtime verification has been performed in this investigation.
 
