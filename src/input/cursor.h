@@ -9,6 +9,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 #include <wayland-server-core.h>
@@ -179,7 +180,8 @@ namespace umbriel {
     void handleOutputLayoutChange();
     wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
     bool isPassthrough() const;
-    bool canStartSelection() const;
+    enum class SelectionInput : uint8_t { Ready, WaitForRelease, Blocked };
+    SelectionInput selectionInput() const;
     void beginSelection();
     void setInputCaptured(bool captured);
     void updateRegionCursor();
@@ -301,7 +303,7 @@ namespace umbriel {
     void notePointerFocusChange(wlr_surface* newSurface);
 
   private:
-    bool readyForCapture() const;
+    bool pointerBusy() const;
     bool canCaptureInput() const;
     static void onMotion(wl_listener* listener, void* data);
     static void onMotionAbsolute(wl_listener* listener, void* data);
@@ -351,7 +353,8 @@ namespace umbriel {
     bool pressMouseBind(const void* source, uint32_t button);
     void releaseSsdButton();
     bool buttonDuringDataDrag(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
-    bool buttonInOverview(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
+    bool buttonInOverview(const void* source, uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
+    void forgetSwitcherPresses(const void* source);
     void releaseButton(uint32_t timeMsec, uint32_t button);
     bool pressSsdFrame(uint32_t timeMsec, uint32_t button, bool modHeld, View** view);
     bool pressTabBar(uint32_t button, wlr_surface* surface, View* view, LayerSurface* layer);
@@ -575,6 +578,8 @@ namespace umbriel {
     // begun during review swallow both halves even if released after dismissal.
     std::unordered_set<DeviceButton, DeviceButtonHash> m_forwardedVirtualButtons;
     std::unordered_set<DeviceButton, DeviceButtonHash> m_suppressedVirtualButtons;
+    // A switcher press can outlive the switcher. Keep its release away from selectors (overview/window_switcher).
+    std::vector<std::pair<const void*, uint32_t>> m_switcherPresses;
     // Previous Mod+right-click, for the double-click that toggles maximize.
     struct ModRightClick {
       uint32_t timeMsec = 0;
