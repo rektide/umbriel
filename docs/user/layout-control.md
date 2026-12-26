@@ -20,44 +20,21 @@ sources:
 
 # Conditional scrolling allocations
 
-`{"cmd":"layout-state"}` (CLI: `umbriel layout-state --json`) returns the
-version-1 layout snapshot. Subscribe with
-`{"cmd":"subscribe","events":["layout-state"]}` for an initial snapshot and
-subsequent complete replacements. Unknown command/event rejection on an older
-compositor means this extension is unavailable. Other event families remain
-independent; this family itself contains one coherent native allocation view.
+`{"cmd":"layout-state"}` (CLI: `umbriel layout-state --json`) returns the version-1 layout snapshot. Subscribe with `{"cmd":"subscribe","events":["layout-state"]}` for an initial snapshot and subsequent complete replacements. Unknown command/event rejection on an older compositor means this extension is unavailable. Other event families remain independent; this family itself contains one coherent native allocation view.
 
-The snapshot is paced and coalesced like the windows and workspaces families:
-it is rebuilt when their state is, identical JSON is dropped rather than
-re-sent, and a client redraw alone still publishes fresh `committed_content`
-through the committed-content-size path without waiting for an arrangement.
+The snapshot is paced and coalesced like the windows and workspaces families: it is rebuilt when their state is, identical JSON is dropped rather than re-sent, and a client redraw alone still publishes fresh `committed_content` through the committed-content-size path without waiting for an arrangement.
 
-The successful query/event data has `version`, process-scoped random `instance`,
-seat-global `active` window ID or null, `columns`, and `unsupported_workspaces`.
-Only scrolling groups are described; an unsupported layout workspace is listed
-explicitly. Empty scrolling workspaces have no columns.
+The successful query/event data has `version`, process-scoped random `instance`, seat-global `active` window ID or null, `columns`, and `unsupported_workspaces`. Only scrolling groups are described; an unsupported layout workspace is listed explicitly. Empty scrolling workspaces have no columns.
 
 Each column has:
 
 - `basis`: the complete expected-state object for a later write;
-- `geometry`: member-order objects with ID, `target_tile`, `target_content` and
-  `committed_content` boxes (`x`, `y`, `width`, `height`, logical pixels);
-- `cross_span`: secondary allocation span after inter-row gaps, including edge
-  gaps; `row_budget`: tile span left after the rounded `top_gap`/`bottom_gap`.
+- `geometry`: member-order objects with ID, `target_tile`, `target_content` and `committed_content` boxes (`x`, `y`, `width`, `height`, logical pixels);
+- `cross_span`: secondary allocation span after inter-row gaps, including edge gaps; `row_budget`: tile span left after the rounded `top_gap`/`bottom_gap`.
 
-The basis contains native `instance`, workspace/output IDs, positional `column`,
-secondary `axis` (`vertical` or `horizontal`), ordered `members`, native `weights`,
-tiled `area`, `edge_pad`, inter-row `gap`, `width_fraction`, `primary_extent`,
-`tabbed` and `supported`. Members report ID, `title_bar_height`, tile `constraints`
-(`min_width`, `min_height`, `max_width`, `max_height`, zero maximum is unlimited),
-and fullscreen/maximized/maximized-to-edges/floating flags. Tile height constraints
-already include title-bar height. Committed geometry and scroll positions are
-deliberately outside the conditional basis.
+The basis contains native `instance`, workspace/output IDs, positional `column`, secondary `axis` (`vertical` or `horizontal`), ordered `members`, native `weights`, tiled `area`, `edge_pad`, inter-row `gap`, `width_fraction`, `primary_extent`, `tabbed` and `supported`. Members report ID, `title_bar_height`, tile `constraints` (`min_width`, `min_height`, `max_width`, `max_height`, zero maximum is unlimited), and fullscreen/maximized/maximized-to-edges/floating flags. Tile height constraints already include title-bar height. Committed geometry and scroll positions are deliberately outside the conditional basis.
 
-Only ordinary untabbed scrolling groups are writable. Pinned, fullscreen or
-maximized members make the column unsupported. Clients must inspect `supported`,
-not infer write support merely from having geometry. Window IDs are live native
-identities, not durable identities across compositor restarts.
+Only ordinary untabbed scrolling groups are writable. Pinned, fullscreen or maximized members make the column unsupported. Clients must inspect `supported`, not infer write support merely from having geometry. Window IDs are live native identities, not durable identities across compositor restarts.
 
 ## Whole-column write
 
@@ -74,53 +51,22 @@ Send a structured socket request (no `msg` action or focus round trip):
 }
 ```
 
-The example's `expected` placeholder must be replaced by the actual full object.
-`rows` follow member order; each is finite and positive. Edge weights are
-finite and nonnegative, and the sum must remain finite. Weights are relative native
-allocation state, not independent percentages. Their exact values are preserved.
-The native arrangement applies an effective row-weight floor of `0.05`; positive
-raw weights below it remain valid restoration state (tab dissolution can produce
-them), but do not bypass that effective floor.
+The example's `expected` placeholder must be replaced by the actual full object. `rows` follow member order; each is finite and positive. Edge weights are finite and nonnegative, and the sum must remain finite. Weights are relative native allocation state, not independent percentages. Their exact values are preserved. The native arrangement applies an effective row-weight floor of `0.05`; positive raw weights below it remain valid restoration state (tab dissolution can produce them), but do not bypass that effective floor.
 
-`expected_active` is optional. When present it must equal the target and that
-window must still be seat-active at execution. Use it for emphasis; omit it to
-restore an inactive group. `target_content_extents` is also optional: when present,
-the native layout previews the entire vector and rejects unless every requested
-secondary content extent exactly equals the native constrained target. This is
-useful when an external solver has computed integer pixels.
+`expected_active` is optional. When present it must equal the target and that window must still be seat-active at execution. Use it for emphasis; omit it to restore an inactive group. `target_content_extents` is also optional: when present, the native layout previews the entire vector and rejects unless every requested secondary content extent exactly equals the native constrained target. This is useful when an external solver has computed integer pixels.
 
-The server resolves the target and compares the entire expected basis with current
-native state on its single event loop, validates all values and previews the
-allocation before changing any native weight. A rejection changes nothing.
-Success returns:
+The server resolves the target and compares the entire expected basis with current native state on its single event loop, validates all values and previews the allocation before changing any native weight. A rejection changes nothing. Success returns:
 
 ```text
 {"ok":{"version":1,"previous_weights":{...},"accepted":{...LayoutColumn...}}}
 ```
 
-`accepted.basis` is the basis for the next write. `accepted.geometry` has the new
-native targets but may still have old committed client geometry. The operation
-does not change focus, activate a workspace, reveal a column, or clear maximize.
-Native arrangement/client commits remain asynchronous. The ordinary error envelope
-is `{"err":"reason"}`; connection loss after transmission remains uncertain.
+`accepted.basis` is the basis for the next write. `accepted.geometry` has the new native targets but may still have old committed client geometry. The operation does not change focus, activate a workspace, reveal a column, or clear maximize. Native arrangement/client commits remain asynchronous. The ordinary error envelope is `{"err":"reason"}`; connection loss after transmission remains uncertain.
 
 ## Pixel allocation and restore
 
-For feasible untabbed rows, assign tile extents as row weights and rounded edge
-gap extents as edge weights, with their sum equal to `cross_span`. The native
-rounding algorithm assigns the final row the remainder. For vertical secondary
-sizing, add each member's title-bar height to desired content height; for horizontal
-secondary sizing, title-bar height does not consume width. Use the optional content
-vector to verify the round trip rather than assume constraints cannot intervene.
+For feasible untabbed rows, assign tile extents as row weights and rounded edge gap extents as edge weights, with their sum equal to `cross_span`. The native rounding algorithm assigns the final row the remainder. For vertical secondary sizing, add each member's title-bar height to desired content height; for horizontal secondary sizing, title-bar height does not consume width. Use the optional content vector to verify the round trip rather than assume constraints cannot intervene.
 
-Save the original `basis.weights` as the native restoration payload. Restore by
-assigning those weights against the **last accepted basis**, not against the old
-pre-emphasis basis or a new geometry-only guess. A same-pixel weight edit still
-changes the basis and rejects stale restoration. Changed membership, constraints,
-workarea or output similarly reject. A timeout is not authority to replay.
+Save the original `basis.weights` as the native restoration payload. Restore by assigning those weights against the **last accepted basis**, not against the old pre-emphasis basis or a new geometry-only guess. A same-pixel weight edit still changes the basis and rejects stale restoration. Changed membership, constraints, workarea or output similarly reject. A timeout is not authority to replay.
 
-This is compare-current-state, **not a monotonic revision**: an intervening change
-that returns every basis field to exactly its old value (ABA) is not detected.
-The stream is coalesced and deduplicated, not a log of every intermediate mutation.
-Restoring native weights does not promise historical pixels under changed context;
-that context is part of the predicate and must match first.
+This is compare-current-state, **not a monotonic revision**: an intervening change that returns every basis field to exactly its old value (ABA) is not detected. The stream is coalesced and deduplicated, not a log of every intermediate mutation. Restoring native weights does not promise historical pixels under changed context; that context is part of the predicate and must match first.

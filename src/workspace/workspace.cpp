@@ -2486,11 +2486,13 @@ namespace umbriel {
     };
     if (ringVisible) {
       path.origin = ringBox;
-    } else if (View* previous = focusedView(); previous != nullptr
-               && previous != view
-               && previous->mapped()
-               && previous->presentedBox().width > 0
-               && previous->presentedBox().height > 0) {
+    } else if (
+        View* previous = focusedView(); previous != nullptr
+        && previous != view
+        && previous->mapped()
+        && previous->presentedBox().width > 0
+        && previous->presentedBox().height > 0
+    ) {
       path.origin = previous->presentedBox();
     }
     if (path.origin.width <= 0 || path.origin.height <= 0) {

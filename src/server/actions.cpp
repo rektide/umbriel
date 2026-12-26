@@ -1364,10 +1364,10 @@ namespace umbriel {
       }
       View* view = *target;
       if (Workspace* workspace = view->workspace()) {
-        const bool changed = Width
-            ? (Modify ? workspace->modifyFocusedWidth(arg.fraction, view) : workspace->setFocusedWidth(arg.fraction, view))
-            : (Modify ? workspace->modifyFocusedHeight(arg.fraction, view)
-                      : workspace->setFocusedHeight(arg.fraction, view));
+        const bool changed = Width ? (Modify ? workspace->modifyFocusedWidth(arg.fraction, view)
+                                             : workspace->setFocusedWidth(arg.fraction, view))
+                                   : (Modify ? workspace->modifyFocusedHeight(arg.fraction, view)
+                                             : workspace->setFocusedHeight(arg.fraction, view));
         invalidateHoverFocusAfterSceneChange(server, changed);
       } else if (view->floating()) {
         double fraction = arg.fraction;

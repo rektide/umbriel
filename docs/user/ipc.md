@@ -14,24 +14,24 @@ Replies use `{"ok": ...}` or `{"err": "..."}`. Commands that take arguments send
 
 ## Queries
 
-| Request                                                                     | CLI                                                        |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `{"cmd":"effects"}`                                                         | `umbriel effects --json`                                   |
-| `{"cmd":"windows"}`                                                         | `umbriel windows --json`                                   |
+| Request                                                                     | CLI                                                                         |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `{"cmd":"effects"}`                                                         | `umbriel effects --json`                                                    |
+| `{"cmd":"windows"}`                                                         | `umbriel windows --json`                                                    |
 | `{"cmd":"layout-state"}`                                                    | `umbriel layout-state --json` — [conditional allocation](layout-control.md) |
-| `{"cmd":"focused-window"}`                                                  | `umbriel focused-window --json`                            |
-| `{"cmd":"workspaces"}`                                                      | `umbriel workspaces --json`                                |
-| `{"cmd":"submap"}`                                                          | `umbriel submap --json`                                    |
-| `{"cmd":"layers"}`                                                          | `umbriel layers --json`                                    |
-| `{"cmd":"outputs"}`                                                         | `umbriel outputs --json`                                   |
-| `{"cmd":"input-capture-permissions"}`                                       | `umbriel input-capture-permissions --json`                 |
-| `{"cmd":"input-capture-revoke","args":["<id>"]}`                            | `umbriel input-capture-revoke <id>`                        |
-| `{"cmd":"remote-desktop-permissions"}`                                      | `umbriel remote-desktop-permissions --json`                |
-| `{"cmd":"remote-desktop-revoke","args":["<id>"]}`                           | `umbriel remote-desktop-revoke <id>`                       |
-| `{"cmd":"global-shortcuts"}`                                                | `umbriel global-shortcuts --json`                          |
-| `{"cmd":"global-shortcuts-configure"}`                                      | `umbriel global-shortcuts-configure`                       |
-| `{"cmd":"global-shortcuts-revoke","args":["<application>"]}`                | `umbriel global-shortcuts-revoke <application>`            |
-| `{"cmd":"global-shortcuts-edit","args":["<application>","<id>","<chord>"]}` | `umbriel global-shortcuts-edit <application> <id> <chord>` |
+| `{"cmd":"focused-window"}`                                                  | `umbriel focused-window --json`                                             |
+| `{"cmd":"workspaces"}`                                                      | `umbriel workspaces --json`                                                 |
+| `{"cmd":"submap"}`                                                          | `umbriel submap --json`                                                     |
+| `{"cmd":"layers"}`                                                          | `umbriel layers --json`                                                     |
+| `{"cmd":"outputs"}`                                                         | `umbriel outputs --json`                                                    |
+| `{"cmd":"input-capture-permissions"}`                                       | `umbriel input-capture-permissions --json`                                  |
+| `{"cmd":"input-capture-revoke","args":["<id>"]}`                            | `umbriel input-capture-revoke <id>`                                         |
+| `{"cmd":"remote-desktop-permissions"}`                                      | `umbriel remote-desktop-permissions --json`                                 |
+| `{"cmd":"remote-desktop-revoke","args":["<id>"]}`                           | `umbriel remote-desktop-revoke <id>`                                        |
+| `{"cmd":"global-shortcuts"}`                                                | `umbriel global-shortcuts --json`                                           |
+| `{"cmd":"global-shortcuts-configure"}`                                      | `umbriel global-shortcuts-configure`                                        |
+| `{"cmd":"global-shortcuts-revoke","args":["<application>"]}`                | `umbriel global-shortcuts-revoke <application>`                             |
+| `{"cmd":"global-shortcuts-edit","args":["<application>","<id>","<chord>"]}` | `umbriel global-shortcuts-edit <application> <id> <chord>`                  |
 
 ## Session lock
 
@@ -68,8 +68,8 @@ Programs run an [action](actions.md) with a typed request instead of the words p
 | `<cmd...>`                                               | `command`: string, run through the shell                                                                                                                                                                                                                                                  |
 | screenshots                                              | optional `pipe` string containing a shell command, and the [options](actions.md#screenshots) with underscores: booleans for switches, an integer `quality`, strings otherwise. `screenshot-output` also accepts an optional `output` string or `pick` boolean                             |
 | submap `<name>`                                          | `submap`: string                                                                                                                                                                                                                                                                          |
-| `<fraction> [--window <window-id>]`                      | `fraction`: number; optional `window`: string                                                                                                                                                                                                             |
-| `<delta> [--window <window-id>]`                         | `delta`: number; optional `window`: string                                                                                                                                                                                                                |
+| `<fraction> [--window <window-id>]`                      | `fraction`: number; optional `window`: string                                                                                                                                                                                                                                             |
+| `<delta> [--window <window-id>]`                         | `delta`: number; optional `window`: string                                                                                                                                                                                                                                                |
 | workspace selector                                       | `workspace`: a position number (1 to 64) or a name string, even an all-digit one; optional `output`: string, with a position only. `workspace-switch` also takes optional `create` and `pull` booleans, and the window and column moves to a workspace take `create`; both require a name |
 | `<output>`, `[<output>]`                                 | `output`: string, required or optional as in the argument form                                                                                                                                                                                                                            |
 | `<window-id>`, `[<window-id>]`                           | `window`: string, required or optional as in the argument form                                                                                                                                                                                                                            |

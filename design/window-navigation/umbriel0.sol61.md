@@ -66,11 +66,11 @@ An external overlay has another important limitation: window query `x/y` values 
 
 The user's wording leaves a meaningful design choice open. Do not silently choose among these:
 
-| Interpretation | What moves | Consequence |
-| --- | --- | --- |
-| Traveling visual focus ring | A compositor-owned indicator glides toward the destination, constrained to the visible viewport | Keeps keyboard-focus semantics independent of the effect; likely the cleanest first exploration |
-| Focus passing through intermediate windows | Actual activation/keyboard focus changes as windows pass through a lead region | Causes client focus notifications, MRU changes, possible accidental input; requires an explicit policy |
-| Destination window kept visible during travel | A temporary proxy/thumbnail or detached presentation of the selected window leads the strip | The real destination starts offscreen; keeping it visible requires an additional representation or altered geometry, not just easing |
+| Interpretation                                | What moves                                                                                      | Consequence                                                                                                                          |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Traveling visual focus ring                   | A compositor-owned indicator glides toward the destination, constrained to the visible viewport | Keeps keyboard-focus semantics independent of the effect; likely the cleanest first exploration                                      |
+| Focus passing through intermediate windows    | Actual activation/keyboard focus changes as windows pass through a lead region                  | Causes client focus notifications, MRU changes, possible accidental input; requires an explicit policy                               |
+| Destination window kept visible during travel | A temporary proxy/thumbnail or detached presentation of the selected window leads the strip     | The real destination starts offscreen; keeping it visible requires an additional representation or altered geometry, not just easing |
 
 A target several viewports away cannot both retain its ordinary strip position and stay visible throughout a continuous pan. A moving ring, intermediate selection, and a target proxy solve different problems.
 

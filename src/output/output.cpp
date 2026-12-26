@@ -1576,8 +1576,7 @@ namespace umbriel {
     // the same output (config reload, scale change) keeps using automatic
     // placement, which re-packs the outputs to stay adjacent.
     if (reconnecting) {
-      if (const auto remembered =
-              m_server->rememberedOutputPosition(m_output->name != nullptr ? m_output->name : "")) {
+      if (const auto remembered = m_server->rememberedOutputPosition(m_output->name != nullptr ? m_output->name : "")) {
         // Auto-placed peers were re-packed while this output was gone; pin
         // each one with a remembered position back where the arrangement had
         // it. Manually placed peers keep the position they were given on
