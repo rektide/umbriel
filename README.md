@@ -15,6 +15,8 @@
 
 A Wayland compositor designed for daily use, with scrolling, dwindle, master, and stacking layouts, per-output workspaces, window rules, blur, shadows, and fluid animations.
 
+This fork's `working` branch combines [eight features](design/working-20261226.md), including experimental [RemoteDesktop v2](docs/user/security.md#remote-desktop) for clients such as Voxl. Pair it with [`xdg-desktop-portal-umbriel` on `working`](https://github.com/rektide/xdg-desktop-portal-umbriel/tree/working). For the remote desktop changes alone, use `remote-desktop` in both forks.
+
 It runs independently and pairs with [Noctalia](https://github.com/noctalia-dev/noctalia), which provides a first-class desktop shell on top. Under the hood: C++23, [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots), and `umbrielfx`, an in-tree hard fork of [SceneFX](https://github.com/wlrfx/scenefx).
 
 ## Why Umbriel?
