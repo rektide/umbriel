@@ -828,4 +828,50 @@ UMBRIEL_TEST(xwaylandTransportLifecycleIsIndependentOfPortalEndpoints) {
   CHECK(f.keys[0].pressed);
 }
 
+UMBRIEL_TEST(idleRebuildReentrantCloseDefersEndpointTeardownCleanly) {
+  Fixture f;
+  int disconnects = 0;
+  auto conn = f.eis->openPortal(kPortalDeviceKeyboard | kPortalDevicePointer, [&] { ++disconnects; });
+  CHECK(conn.has_value());
+  if (!conn) {
+    return;
+  }
+
+  Fixture::EiClient client(true, "idle-rebuild-close", conn->clientFd);
+  CHECK(f.pumpUntil({&client}, [&] { return client.seat != nullptr; }));
+  ei_seat_bind_capabilities(client.seat, EI_DEVICE_CAP_KEYBOARD, EI_DEVICE_CAP_POINTER, EI_DEVICE_CAP_BUTTON, nullptr);
+  CHECK(f.pumpUntil({&client}, [&] { return client.devices.size() == 2U; }));
+  ei_device* kbd = client.findDevice(EI_DEVICE_CAP_KEYBOARD);
+  ei_device* ptr = client.findDevice(EI_DEVICE_CAP_POINTER);
+  CHECK(kbd != nullptr && ptr != nullptr);
+  if (kbd == nullptr || ptr == nullptr) {
+    return;
+  }
+
+  // Hold KEY_A and BTN_LEFT on the portal devices.
+  ei_device_start_emulating(kbd, 1);
+  ei_device_start_emulating(ptr, 1);
+  ei_device_keyboard_key(kbd, KEY_A, true);
+  ei_device_frame(kbd, ei_now(client.context));
+  ei_device_button_button(ptr, BTN_LEFT, true);
+  ei_device_frame(ptr, ei_now(client.context));
+  CHECK(f.pumpUntil({&client}, [&] { return f.keys.size() == 1U && f.buttons.size() == 1U; }));
+
+  // Close the endpoint synchronously from the release emitted during ~Device() in idle applyConfig() rebuild!
+  f.onKeyHook = [&](uint32_t code, bool pressed) {
+    if (code == KEY_A && !pressed) {
+      conn->endpoint.close();
+    }
+  };
+  f.eis->applyConfig();
+  CHECK(f.pumpUntil({&client}, [&] { return client.disconnected && disconnects == 1; }));
+  CHECK(!conn->endpoint.active());
+  CHECK_EQ(disconnects, 1);
+  // Both KEY_A and BTN_LEFT must be released cleanly, and no replacement keyboard should be added.
+  const auto releasedA = std::ranges::count_if(f.keys, [](const ObservedKey& k) { return k.keycode == KEY_A && !k.pressed; });
+  CHECK_EQ(releasedA, 1);
+  CHECK_EQ(f.buttons.size(), 2U);
+  CHECK(!f.buttons[1].pressed);
+}
+
 int main() { return RUN_TESTS(); }

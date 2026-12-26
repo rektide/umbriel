@@ -887,6 +887,7 @@ pure_sources = files(
   'src/input/eis_geometry.cpp',
   'src/input/emulated_device.cpp',
   'src/input/input_capture_geometry.cpp',
+  'src/input/remote_desktop_legacy.cpp',
   'src/input/remote_desktop_permissions.cpp',
   'src/input/surface_layouts.cpp',
   'src/input/shortcuts_inhibit.cpp',

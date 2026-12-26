@@ -315,7 +315,9 @@ namespace umbriel {
       if (client != nullptr) {
         ++guardDepth;
         for (const auto& device : client->devices) {
-          device->release(silent);
+          if (device != nullptr) {
+            device->release(silent);
+          }
         }
         --guardDepth;
       }
@@ -656,13 +658,28 @@ namespace umbriel {
   }
 
   void EisInput::Impl::rebuild(Client& client, bool keyboard, bool absolute, bool pointer, const bool* abortFlag) {
-    std::erase_if(client.devices, [keyboard, absolute, pointer](const auto& device) {
-      return device->keyboard.initialized() ? keyboard : (device->absolute ? absolute : pointer);
-    });
+    // Extract devices to remove before destroying any of them so a reentrant release callback
+    // during ~Device() never sees a moved-from null slot inside client.devices.
+    std::vector<std::unique_ptr<Device>> removed;
+    std::vector<std::unique_ptr<Device>> kept;
+    kept.reserve(client.devices.size());
+    for (auto& device : client.devices) {
+      const bool drop = device->keyboard.initialized() ? keyboard : (device->absolute ? absolute : pointer);
+      if (drop) {
+        removed.push_back(std::move(device));
+      } else {
+        kept.push_back(std::move(device));
+      }
+    }
+    client.devices = std::move(kept);
+    removed.clear();
     if (shuttingDown || (abortFlag != nullptr && *abortFlag)) {
       return;
     }
     for (const auto capability : {EIS_DEVICE_CAP_POINTER, EIS_DEVICE_CAP_POINTER_ABSOLUTE, EIS_DEVICE_CAP_KEYBOARD}) {
+      if (shuttingDown || (abortFlag != nullptr && *abortFlag)) {
+        return;
+      }
       const bool replace = capability == EIS_DEVICE_CAP_KEYBOARD
           ? keyboard
           : (capability == EIS_DEVICE_CAP_POINTER_ABSOLUTE ? absolute : pointer);
@@ -696,8 +713,14 @@ namespace umbriel {
           }
           auto portals = self->portalEndpoints;
           for (const auto& portal : portals) {
-            if (!portal->closed && portal->client != nullptr && portal->client->approved) {
-              self->rebuild(*portal->client, rebuildKeyboards, rebuildAbsolute, false, &portal->closed);
+            if (self->shuttingDown || portal->closed || portal->client == nullptr || !portal->client->approved) {
+              continue;
+            }
+            ++portal->guardDepth;
+            self->rebuild(*portal->client, rebuildKeyboards, rebuildAbsolute, false, &portal->closed);
+            --portal->guardDepth;
+            if (portal->guardDepth == 0 && portal->closed) {
+              portal->finishTeardown();
             }
           }
         },
@@ -728,7 +751,14 @@ namespace umbriel {
       return;
     }
     if (type == EIS_EVENT_DEVICE_CLOSED) {
-      std::erase_if(client.devices, [device](const auto& entry) { return entry.get() == device; });
+      std::unique_ptr<Device> removed;
+      for (auto it = client.devices.begin(); it != client.devices.end(); ++it) {
+        if (it->get() == device) {
+          removed = std::move(*it);
+          client.devices.erase(it);
+          break;
+        }
+      }
       return;
     }
     if (type == EIS_EVENT_DEVICE_STOP_EMULATING) {
@@ -1021,19 +1051,28 @@ namespace umbriel {
         }
       }
     }
-    for (const auto& portal : m_impl->portalEndpoints) {
+    auto portals = m_impl->portalEndpoints;
+    for (const auto& portal : portals) {
       if (portal->closed || portal->client == nullptr) {
         continue;
       }
+      ++portal->guardDepth;
       for (const auto& device : portal->client->devices) {
-        if (device->keyboard.initialized()) {
-          if (device->keyboard.syncLocks(modifiers.locked, modifiers.group)) {
+        if (portal->closed) {
+          break;
+        }
+        if (device != nullptr && device->keyboard.initialized()) {
+          if (device->keyboard.syncLocks(modifiers.locked, modifiers.group) && !portal->closed) {
             const auto& own = device->keyboard.modifiers();
             eis_device_keyboard_send_xkb_modifiers(
                 device->handle, own.depressed, own.latched, own.locked, own.group
             );
           }
         }
+      }
+      --portal->guardDepth;
+      if (portal->guardDepth == 0 && portal->closed) {
+        portal->finishTeardown();
       }
     }
   }
