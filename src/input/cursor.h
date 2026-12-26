@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 #include <wayland-server-core.h>
@@ -559,6 +560,21 @@ namespace umbriel {
     // Presses consumed by config binds or ignored during an interactive move;
     // their release is swallowed too, even if the grab ended first.
     std::vector<uint32_t> m_swallowedButtons;
+    struct DeviceButton {
+      const wlr_input_device* device = nullptr;
+      uint32_t button = 0;
+      bool operator==(const DeviceButton&) const = default;
+    };
+    struct DeviceButtonHash {
+      size_t operator()(const DeviceButton& key) const noexcept {
+        return std::hash<const void*>{}(key.device) ^ (std::hash<uint32_t>{}(key.button) * 2654435761U);
+      }
+    };
+    // Per-device virtual button tracking across protected confirmation prompts:
+    // forwarded presses balance their release even during review, while presses
+    // begun during review swallow both halves even if released after dismissal.
+    std::unordered_set<DeviceButton, DeviceButtonHash> m_forwardedVirtualButtons;
+    std::unordered_set<DeviceButton, DeviceButtonHash> m_suppressedVirtualButtons;
     // Previous Mod+right-click, for the double-click that toggles maximize.
     struct ModRightClick {
       uint32_t timeMsec = 0;

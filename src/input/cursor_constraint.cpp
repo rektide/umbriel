@@ -261,6 +261,8 @@ namespace umbriel {
     if (m_lockedMotion.positions.empty()) {
       m_lockedMotion.hintBeforeRelative.reset();
     }
+    std::erase_if(m_suppressedVirtualButtons, [device](const DeviceButton& entry) { return entry.device == device; });
+    std::erase_if(m_forwardedVirtualButtons, [device](const DeviceButton& entry) { return entry.device == device; });
   }
 
   void Cursor::rememberHintBeforeRelativeMotion() {

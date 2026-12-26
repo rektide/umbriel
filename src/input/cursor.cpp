@@ -1132,25 +1132,65 @@ namespace umbriel {
 
   void Cursor::handleButton(void* data) {
     auto* event = static_cast<wlr_pointer_button_event*>(data);
-    if (!m_server->physicalInputDevice(&event->pointer->base) && m_server->permissions().blocksVirtualKeyboard()) {
-      if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
-        m_server->pendingReleases().forgetPress(&event->pointer->base, event->button);
-        std::erase(m_swallowedButtons, event->button);
+    const wlr_input_device* device = &event->pointer->base;
+    const bool virtualDevice = !m_server->physicalInputDevice(device);
+    const bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    const DeviceButton key{device, event->button};
+
+    if (virtualDevice && m_server->permissions().blocksVirtualKeyboard()) {
+      if (pressed) {
+        if (!m_forwardedVirtualButtons.contains(key)) {
+          m_suppressedVirtualButtons.insert(key);
+        }
+        return;
       }
+      m_server->pendingReleases().forgetPress(device, event->button);
+      if (m_suppressedVirtualButtons.erase(key) > 0) {
+        return;
+      }
+      if (m_forwardedVirtualButtons.erase(key) == 0) {
+        std::erase(m_swallowedButtons, event->button);
+        return;
+      }
+      // Balance a press that was already forwarded before review started without
+      // activating release binds or dismissing the confirmation dialog.
+      dispatchButton(device, event->time_msec, event->button, event->state);
       return;
     }
+
+    if (virtualDevice) {
+      if (!pressed && m_suppressedVirtualButtons.erase(key) > 0) {
+        m_server->pendingReleases().forgetPress(device, event->button);
+        return;
+      }
+      if (pressed) {
+        m_suppressedVirtualButtons.erase(key);
+      }
+    }
+
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
-      if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
-        m_server->pendingReleases().forgetPress(&event->pointer->base, event->button);
+      if (!pressed) {
+        m_server->pendingReleases().forgetPress(device, event->button);
         std::erase(m_swallowedButtons, event->button);
+        if (virtualDevice) {
+          m_forwardedVirtualButtons.erase(key);
+        }
       }
-      if (m_server->physicalInputDevice(&event->pointer->base)) {
-        capture->captureButton(event->time_msec, event->button, event->state == WL_POINTER_BUTTON_STATE_PRESSED);
+      if (!virtualDevice) {
+        capture->captureButton(event->time_msec, event->button, pressed);
       }
       return;
     }
-    processButton(&event->pointer->base, event->time_msec, event->button, event->state);
+
+    if (virtualDevice) {
+      if (pressed) {
+        m_forwardedVirtualButtons.insert(key);
+      } else {
+        m_forwardedVirtualButtons.erase(key);
+      }
+    }
+    processButton(device, event->time_msec, event->button, event->state);
   }
 
   bool Cursor::readyForCapture() const {

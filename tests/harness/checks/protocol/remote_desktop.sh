@@ -486,6 +486,124 @@ wait_rd_confirm 0
 physical 'output-enabled 1'
 sleep 0.05
 
+# --- Test K: Pre-review virtual button & key releases balance cleanly while review clicks stay swallowed ---
+physical 'output-mode 1024 768'
+sleep 0.05
+
+# 1. Virtual pointer: Device A holds button 272 BEFORE review; Device B presses 272 DURING review and
+#    releases AFTER dismissal; Device A releases DURING review.
+btn272_press_before=$(events "$LOCAL_LOG" 'pointer-button code=272 state=pressed')
+btn272_rel_before=$(events "$LOCAL_LOG" 'pointer-button code=272 state=released')
+
+mkfifo "$ISOLATED/vptr_a.fifo" "$ISOLATED/vptr_b.fifo"
+exec {VPTR_A_FD}<> "$ISOLATED/vptr_a.fifo"
+exec {VPTR_B_FD}<> "$ISOLATED/vptr_b.fifo"
+readonly VPTR_A_LOG="$ISOLATED/vptr_a.log"
+readonly VPTR_B_LOG="$ISOLATED/vptr_b.log"
+
+XDG_RUNTIME_DIR="$ISOLATED" WAYLAND_DISPLAY="$ISO_DISPLAY" \
+  "$POINTER_CLIENT" 1024 768 move 500 380 press 272 mark a-down hold release 272 mark a-up \
+  <&"$VPTR_A_FD" > "$VPTR_A_LOG" 2>&1 &
+VPTR_A_PID=$!
+await_events "$VPTR_A_LOG" 'a-down' 1 "virtual pointer A pressed 272"
+await_events "$LOCAL_LOG" 'pointer-button code=272 state=pressed' $((btn272_press_before + 1)) "observer saw pre-review press 272"
+
+send_rd 'new-session s14' 'application btn-balance' 'persistence 0' 'prepare 3'
+wait_rd_confirm 1
+
+# Device B presses button 272 DURING review (must be swallowed and must NOT dismiss review).
+XDG_RUNTIME_DIR="$ISOLATED" WAYLAND_DISPLAY="$ISO_DISPLAY" \
+  "$POINTER_CLIENT" 1024 768 move 500 380 press 272 mark b-down hold release 272 mark b-up \
+  <&"$VPTR_B_FD" > "$VPTR_B_LOG" 2>&1 &
+VPTR_B_PID=$!
+await_events "$VPTR_B_LOG" 'b-down' 1 "virtual pointer B pressed 272 during review"
+wait_rd_confirm 1
+
+# Release Device A DURING review -> must balance observer's press WITHOUT dismissing review!
+printf '\n' >&"$VPTR_A_FD"
+await_events "$VPTR_A_LOG" 'a-up' 1 "virtual pointer A released 272 during review"
+wait "$VPTR_A_PID"
+await_events "$LOCAL_LOG" 'pointer-button code=272 state=released' $((btn272_rel_before + 1)) "observer saw balanced release 272 during review"
+wait_rd_confirm 1
+
+# Deny physically, then release Device B AFTER dismissal -> Device B must contribute 0 presses and 0 releases!
+physical 'tap 1'
+await_events "$CLIENT_LOG" 'prepared session=s14 .* status=1 devices=0' 1 "s14 denied physically"
+await_events "$CLIENT_LOG" 'closed session=s14 reason=3' 1 "s14 closed denied"
+wait_rd_confirm 0
+
+printf '\n' >&"$VPTR_B_FD"
+await_events "$VPTR_B_LOG" 'b-up' 1 "virtual pointer B released 272 after dismissal"
+wait "$VPTR_B_PID"
+
+# Synchronize observer via a harmless pointer motion and assert exact press/release counts (+1 press, +1 release total).
+sync_motion_before=$(events "$LOCAL_LOG" 'pointer-motion ')
+physical 'move 5 5'
+await_events "$LOCAL_LOG" 'pointer-motion ' $((sync_motion_before + 1)) "observer synchronized after pointer test"
+if (($(events "$LOCAL_LOG" 'pointer-button code=272 state=pressed') != btn272_press_before + 1)) \
+    || (($(events "$LOCAL_LOG" 'pointer-button code=272 state=released') != btn272_rel_before + 1)); then
+  echo "virtual pointer button balance mismatch across review"
+  tail -n 30 "$LOCAL_LOG"
+  exit 1
+fi
+
+# 2. Virtual keyboard: Device A holds key 30 ('a') BEFORE review; Device B presses key 31 ('s') DURING review
+#    and releases AFTER dismissal; Device A releases key 30 DURING review.
+key30_press_before=$(events "$LOCAL_LOG" 'keyboard-key code=30 state=pressed')
+key30_rel_before=$(events "$LOCAL_LOG" 'keyboard-key code=30 state=released')
+key31_press_before=$(events "$LOCAL_LOG" 'keyboard-key code=31 state=pressed')
+key31_rel_before=$(events "$LOCAL_LOG" 'keyboard-key code=31 state=released')
+
+mkfifo "$ISOLATED/vkbd_a.fifo" "$ISOLATED/vkbd_b.fifo"
+exec {VKBD_A_FD}<> "$ISOLATED/vkbd_a.fifo"
+exec {VKBD_B_FD}<> "$ISOLATED/vkbd_b.fifo"
+readonly VKBD_A_LOG="$ISOLATED/vkbd_a.log"
+readonly VKBD_B_LOG="$ISOLATED/vkbd_b.log"
+
+XDG_RUNTIME_DIR="$ISOLATED" WAYLAND_DISPLAY="$ISO_DISPLAY" \
+  "$POINTER_CLIENT" 1024 768 keyboard-only key-press 30 mark ka-down hold key-release 30 mark ka-up \
+  <&"$VKBD_A_FD" > "$VKBD_A_LOG" 2>&1 &
+VKBD_A_PID=$!
+await_events "$VKBD_A_LOG" 'ka-down' 1 "virtual keyboard A pressed 30"
+await_events "$LOCAL_LOG" 'keyboard-key code=30 state=pressed' $((key30_press_before + 1)) "observer saw pre-review key 30 press"
+
+send_rd 'new-session s15' 'application key-balance' 'persistence 0' 'prepare 3'
+wait_rd_confirm 1
+
+XDG_RUNTIME_DIR="$ISOLATED" WAYLAND_DISPLAY="$ISO_DISPLAY" \
+  "$POINTER_CLIENT" 1024 768 keyboard-only key-press 31 mark kb-down hold key-release 31 mark kb-up \
+  <&"$VKBD_B_FD" > "$VKBD_B_LOG" 2>&1 &
+VKBD_B_PID=$!
+await_events "$VKBD_B_LOG" 'kb-down' 1 "virtual keyboard B pressed 31 during review"
+wait_rd_confirm 1
+
+printf '\n' >&"$VKBD_A_FD"
+await_events "$VKBD_A_LOG" 'ka-up' 1 "virtual keyboard A released 30 during review"
+wait "$VKBD_A_PID"
+await_events "$LOCAL_LOG" 'keyboard-key code=30 state=released' $((key30_rel_before + 1)) "observer saw balanced key 30 release during review"
+wait_rd_confirm 1
+
+physical 'tap 1'
+await_events "$CLIENT_LOG" 'prepared session=s15 .* status=1 devices=0' 1 "s15 denied physically"
+await_events "$CLIENT_LOG" 'closed session=s15 reason=3' 1 "s15 closed denied"
+wait_rd_confirm 0
+
+printf '\n' >&"$VKBD_B_FD"
+await_events "$VKBD_B_LOG" 'kb-up' 1 "virtual keyboard B released 31 after dismissal"
+wait "$VKBD_B_PID"
+
+# Synchronize observer with a physical key tap (code 35 = 'h') and verify key 30 balanced (+1/+1) and key 31 stayed (0/0).
+physical 'tap 35'
+await_events "$LOCAL_LOG" 'keyboard-key code=35 state=released' 1 "observer synchronized after keyboard test"
+if (($(events "$LOCAL_LOG" 'keyboard-key code=30 state=pressed') != key30_press_before + 1)) \
+    || (($(events "$LOCAL_LOG" 'keyboard-key code=30 state=released') != key30_rel_before + 1)) \
+    || (($(events "$LOCAL_LOG" 'keyboard-key code=31 state=pressed') != key31_press_before)) \
+    || (($(events "$LOCAL_LOG" 'keyboard-key code=31 state=released') != key31_rel_before)); then
+  echo "virtual keyboard key balance mismatch across review"
+  tail -n 30 "$LOCAL_LOG"
+  exit 1
+fi
+
 send_rd 'quit'
 physical 'quit'
 wait "$COMP_PID"
