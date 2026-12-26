@@ -1,0 +1,4 @@
+# Apply clang-format 23 and the docs formatter to RemoteDesktop.
+ab874e285df2eb751ab7cbb086080df774395efc
+# Format the remaining working branches after integration.
+d5a577f35332b5d6e74d0eb163cf849b2c687d02
