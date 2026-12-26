@@ -84,7 +84,7 @@ When an application starts a remote desktop session, Umbriel displays its own pe
 
 Input-only sessions can restore a remembered grant without prompting by supplying the portal restore token. Combined `RemoteDesktop` + `ScreenCast` sessions always open the monitor picker and require physical confirmation, even when an input restore token is present. To target a headless or dedicated monitor, create one beforehand with [Virtual outputs](outputs.md#virtual-outputs).
 
-Once `ConnectToEIS` is called on a started session, Umbriel releases any held legacy `Notify*` keys or buttons and accepts input exclusively over that EI connection. Press **Ctrl+Alt+Escape** on a physical keyboard at any time to stop active or pending remote desktop control immediately and release all held keys and buttons. Session locking, VT/session deactivation, `Session.Close`, application or portal disconnect, and resizing, transforming, or unplugging a monitor selected by a combined session also close remote control.
+Once `ConnectToEIS` is called on a started session, Umbriel releases any held legacy `Notify*` keys or buttons and accepts input exclusively over that EI connection. Press **Ctrl+Alt+Escape** on a physical keyboard at any time to stop live remote desktop sessions and compositor-side pending permission reviews immediately and release all held keys and buttons. Session locking, VT/session deactivation, `Session.Close`, application or portal disconnect, and resizing, transforming, or unplugging a monitor selected by a combined session also close remote control.
 
 Inspect and revoke remembered grants (and stop active sessions) with:
 
@@ -95,7 +95,7 @@ umbriel remote-desktop-revoke <id>
 umbriel remote-desktop-revoke all
 ```
 
-`remote-desktop-revoke <id>` forgets that grant and closes any live sessions using it; `remote-desktop-revoke all` forgets every grant and stops all active and pending remote desktop sessions, including one-time sessions. Durable grants are stored privately in `$XDG_STATE_HOME/umbriel/remote-desktop-permissions.json`, defaulting to `~/.local/state/umbriel/remote-desktop-permissions.json`. Permission listings never expose restore tokens or stored credentials.
+`remote-desktop-revoke <id>` forgets that grant and closes any live sessions using it; `remote-desktop-revoke all` forgets every grant and stops all live remote desktop sessions and compositor-side pending permission reviews, including one-time sessions. For combined sessions, the portal backend opens the compositor bridge session only after the monitor chooser finishes: an earlier share-picker window is not yet a pending compositor session and is not closed by `Ctrl+Alt+Escape` or `remote-desktop-revoke all`, though any subsequent combined request still requires physical confirmation in Umbriel before control begins. Durable grants are stored privately in `$XDG_STATE_HOME/umbriel/remote-desktop-permissions.json`, defaulting to `~/.local/state/umbriel/remote-desktop-permissions.json`. Permission listings never expose restore tokens or stored credentials.
 
 Install matching versions of Umbriel and `xdg-desktop-portal-umbriel`. Both `RemoteDesktop` and `ScreenCast` must be routed to `umbriel` in `portals.conf` for combined sessions to work.
 

@@ -49,6 +49,15 @@ for command in dbus-daemon dbus-send python3; do
     exit 2
   fi
 done
+readonly SKIP_PIPEWIRE=${SKIP_PIPEWIRE:-0}
+if [[ $SKIP_PIPEWIRE != 1 ]]; then
+  for command in pipewire pw-link; do
+    if ! command -v "$command" > /dev/null; then
+      echo "Missing test command: $command (install PipeWire tools or set SKIP_PIPEWIRE=1 to skip combined PipeWire phases)"
+      exit 2
+    fi
+  done
+fi
 readonly PYTHON3=$(python3 -c 'import sys; print(sys.executable)')
 
 # 0. Verify byte-for-byte protocol XML parity between both repositories.
@@ -207,6 +216,20 @@ wait_rd_confirm() {
   tail -n 15 "$RUNTIME/compositor.log"
   return 1
 }
+wait_rd_active() {
+  local want=$1 prev
+  prev=$(events "$RUNTIME/compositor.log" "rd-status .*rd_active=$want")
+  for _ in $(seq 100); do
+    physical rd-status
+    if (($(events "$RUNTIME/compositor.log" "rd-status .*rd_active=$want") > prev)); then
+      return 0
+    fi
+    sleep 0.025
+  done
+  echo "timed out waiting for rd_active=$want"
+  tail -n 15 "$RUNTIME/compositor.log"
+  return 1
+}
 no_rd_confirmation() {
   local description=$1 prev
   prev=$(events "$RUNTIME/compositor.log" 'rd-status ')
@@ -289,7 +312,7 @@ wait_rd_confirm 1
 # Virtual keyboard input must not approve confirmation.
 "$BUILD/tests/pointer-client" 1280 720 keyboard-only tap 28
 wait_rd_confirm 1
-assert_count "$INPUT_ONLY_LOG" '^started ' 0
+assert_count "$INPUT_ONLY_LOG" 'started ' 0
 
 # Physical Enter approves once.
 physical 'tap 28'
@@ -341,7 +364,7 @@ wait "$client_pid"
 # ==============================================================================
 # 3. Combined RemoteDesktop + ScreenCast session with isolated PipeWire
 # ==============================================================================
-if command -v pipewire > /dev/null; then
+if [[ $SKIP_PIPEWIRE != 1 ]]; then
   pipewire > "$RUNTIME/pipewire.log" 2>&1 &
   PIDS+=("$!")
   for _ in $(seq 200); do
@@ -351,6 +374,19 @@ if command -v pipewire > /dev/null; then
   [[ -S $RUNTIME/pipewire-0 ]] || {
     cat "$RUNTIME/pipewire.log"
     exit 1
+  }
+
+  wait_pw_port_gone() {
+    local pattern=$1 description=$2
+    for _ in $(seq 200); do
+      if ! pw-link -o | grep -Fq "$pattern"; then
+        return 0
+      fi
+      sleep 0.025
+    done
+    echo "timed out waiting for PipeWire port removal ($description): $pattern"
+    pw-link -o || true
+    return 1
   }
 
   readonly COMBINED_LOG=$RUNTIME/combined.log
@@ -370,15 +406,41 @@ if command -v pipewire > /dev/null; then
   await_events "$COMBINED_LOG" 'started devices=3 restore=0 clipboard=0 streams=1' 1 "combined Start succeeded"
   await_events "$COMBINED_LOG" 'stream node=[1-9][0-9]* mapping_id=HEADLESS-1 ' 1 "combined stream mapping_id"
 
-  stream_mapping=$(sed -n 's/^stream node=[0-9]* mapping_id=\([^ ]*\).*/\1/p' "$COMBINED_LOG" | head -1)
-  if [[ $stream_mapping != HEADLESS-1 ]]; then
-    echo "unexpected stream mapping_id: '$stream_mapping'"
+  stream_line=$(grep '^stream node=' "$COMBINED_LOG" | head -1)
+  stream_node=$(sed -n 's/^stream node=\([0-9]*\) .*/\1/p' <<< "$stream_line")
+  stream_mapping=$(sed -n 's/^stream node=[0-9]* mapping_id=\([^ ]*\) .*/\1/p' <<< "$stream_line")
+  stream_width=$(sed -n 's/.* width=\([0-9]*\) .*/\1/p' <<< "$stream_line")
+  stream_height=$(sed -n 's/.* height=\([0-9]*\) .*/\1/p' <<< "$stream_line")
+  if [[ $stream_mapping != HEADLESS-1 || -z $stream_node || $stream_width -le 0 || $stream_height -le 0 ]]; then
+    echo "unexpected combined stream metadata: '$stream_line'"
     cat "$COMBINED_LOG"
     exit 1
   fi
 
-  send open-pipewire
+  send consume-pipewire
   await_events "$COMBINED_LOG" 'pipewire-fd ok=1' 1 "ScreenCast.OpenPipeWireRemote"
+  await_events "$COMBINED_LOG" "pw-consumer-ready node=$stream_node" 1 "PipeWire consumer connected on portal FD"
+
+  pw_ports_ready=0
+  for _ in $(seq 200); do
+    if pw-link -o | grep -Fq 'umbriel-screen-capture:capture_1' \
+      && pw-link -i | grep -Fq 'umbriel-rd-test-consumer:input_1'; then
+      pw_ports_ready=1
+      break
+    fi
+    sleep 0.025
+  done
+  if ((pw_ports_ready == 0)); then
+    echo "PipeWire capture/consumer ports did not appear"
+    pw-link -o || true
+    pw-link -i || true
+    cat "$COMBINED_LOG"
+    exit 1
+  fi
+  pw-link 'umbriel-screen-capture:capture_1' 'umbriel-rd-test-consumer:input_1'
+  await_events "$COMBINED_LOG" \
+    "pw-frame=${stream_width}x${stream_height} number=[1-9][0-9]* node=${stream_node} pixels=.*3388cc.* nonzero=1" \
+    1 "real PipeWire video frame on portal FD"
 
   send connect
   await_events "$COMBINED_LOG" 'ei-connected' 1 "combined EI connected"
@@ -401,6 +463,50 @@ if command -v pipewire > /dev/null; then
   await_events "$COMBINED_LOG" 'ei-disconnected' 1 "combined EI disconnected on Session.Close"
   send quit
   wait "$combined_pid"
+  wait_pw_port_gone 'umbriel-screen-capture:' "combined session close"
+
+  # ============================================================================
+  # 3b. Pre-handshake EIS FD drop must close the combined session promptly
+  # ============================================================================
+  readonly EARLY_DROP_LOG=$RUNTIME/early-drop.log
+  "$RD_CLIENT" --drop-eis-before-handshake <&"$CLIENT_FD" > "$EARLY_DROP_LOG" 2>&1 &
+  drop_pid=$!
+  PIDS+=("$drop_pid")
+
+  await_events "$EARLY_DROP_LOG" 'ready session=' 1 "early-drop session creation"
+  send 'select-devices 3 0'
+  await_events "$EARLY_DROP_LOG" 'response SelectDevices status=0' 1 "early-drop SelectDevices"
+  send 'select-sources 1 0'
+  await_events "$EARLY_DROP_LOG" 'response SelectSources status=0' 1 "early-drop SelectSources"
+
+  send start
+  wait_rd_confirm 1
+  physical 'tap 28'
+  await_events "$EARLY_DROP_LOG" 'started devices=3 restore=0 clipboard=0 streams=1' 1 "early-drop Start succeeded"
+  await_events "$EARLY_DROP_LOG" 'stream node=[1-9][0-9]* mapping_id=HEADLESS-1 ' 1 "early-drop stream created"
+  wait_rd_active 1
+
+  pw_capture_ready=0
+  for _ in $(seq 200); do
+    if pw-link -o | grep -Fq 'umbriel-screen-capture:'; then
+      pw_capture_ready=1
+      break
+    fi
+    sleep 0.025
+  done
+  if ((pw_capture_ready == 0)); then
+    echo "expected umbriel-screen-capture PipeWire port before early EIS FD drop"
+    pw-link -o || true
+    exit 1
+  fi
+
+  send connect
+  await_events "$EARLY_DROP_LOG" 'eis-dropped-before-handshake' 1 "pre-handshake EIS FD dropped"
+  # Client stays connected on D-Bus and exits 0 only when Session.Closed fires once within its timeout.
+  wait "$drop_pid"
+  assert_count "$EARLY_DROP_LOG" 'session-closed$' 1
+  wait_rd_active 0
+  wait_pw_port_gone 'umbriel-screen-capture:' "pre-handshake EIS FD drop"
 fi
 
 # ==============================================================================
@@ -523,5 +629,9 @@ wait "$esc_pid"
 
 physical quit
 wait "$COMPOSITOR_PID"
-echo "RemoteDesktop v2: parity, discovery, input-only (no PipeWire), Notify/EIS handoff, combined ScreenCast+EI mapping_id, persistence, revocation, and Ctrl+Alt+Esc passed"
+if [[ $SKIP_PIPEWIRE == 1 ]]; then
+  echo "RemoteDesktop v2 (SKIP_PIPEWIRE=1, input-only; combined PipeWire phases skipped): parity, discovery, input-only (no PipeWire), Notify/EIS handoff, persistence, revocation, and Ctrl+Alt+Esc passed"
+else
+  echo "RemoteDesktop v2: parity, discovery, input-only (no PipeWire), Notify/EIS handoff, combined ScreenCast+EI mapping_id and PipeWire frame delivery, early EIS FD-drop cleanup, persistence, revocation, and Ctrl+Alt+Esc passed"
+fi
 SUCCESS=1
