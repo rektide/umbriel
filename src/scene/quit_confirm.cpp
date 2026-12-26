@@ -196,6 +196,146 @@ namespace umbriel {
     };
   }
 
+  ConfirmPanelScene::~ConfirmPanelScene() { clear(); }
+
+  void ConfirmPanelScene::clear() {
+    if (tree != nullptr) {
+      shadow.reset();
+      wlr_scene_node_destroy(&tree->node);
+      tree = nullptr;
+    }
+  }
+
+  bool buildConfirmPanelScene(
+      ConfirmPanelScene& scene, wlr_scene_tree* parent, TextBufferResult rendered, const wlr_box& outputBox,
+      bool haveOutput, bool sessionQuitAccent, const ConfirmPanelOps& ops
+  ) {
+    scene.clear();
+    if (rendered.buffer == nullptr) {
+      return false;
+    }
+    scene.tree = ops.createTree ? ops.createTree(parent) : wlr_scene_tree_create(parent);
+    if (scene.tree == nullptr) {
+      wlr_buffer_drop(rendered.buffer);
+      return false;
+    }
+    const auto& colors = config().colors;
+    const auto& accent = sessionQuitAccent ? colors.error : colors.warning;
+
+    // Shadow, colored border, rounded panel, then text.
+    const int cornerRadius = config().appearance.cornerRadius;
+    scene.shadow.update(scene.tree, rendered.logicalWidth, rendered.logicalHeight, kBorderWidth, cornerRadius);
+
+    float borderColor[4]{};
+    premultiplied(borderColor, accent, 1.0F);
+    wlr_scene_border* panelBorder = ops.createBorder ? ops.createBorder(scene.tree, borderColor, borderColor)
+                                                     : wlr_scene_border_create(scene.tree, borderColor, borderColor);
+    if (panelBorder == nullptr) {
+      wlr_buffer_drop(rendered.buffer);
+      scene.clear();
+      return false;
+    }
+    applyBorderGeometry(
+        panelBorder, makeBorderRing(rendered.logicalWidth, rendered.logicalHeight, cornerRadius, kBorderWidth, 0),
+        kBorderWidth, 0
+    );
+
+    float panelColor[4]{};
+    premultiplied(panelColor, colors.background, 1.0F);
+    wlr_scene_rect* panelRect =
+        ops.createRect ? ops.createRect(scene.tree, rendered.logicalWidth, rendered.logicalHeight, panelColor)
+                       : wlr_scene_rect_create(scene.tree, rendered.logicalWidth, rendered.logicalHeight, panelColor);
+    if (panelRect == nullptr) {
+      wlr_buffer_drop(rendered.buffer);
+      scene.clear();
+      return false;
+    }
+    wlr_scene_rect_set_corner_radius(panelRect, nestedRadius(cornerRadius, kBorderWidth));
+
+    wlr_scene_buffer* sceneBuf = ops.createBuffer ? ops.createBuffer(scene.tree, rendered.buffer)
+                                                  : wlr_scene_buffer_create(scene.tree, rendered.buffer);
+    wlr_buffer_drop(rendered.buffer); // scene holds the lock
+    if (sceneBuf == nullptr) {
+      scene.clear();
+      return false;
+    }
+    // Map device-pixel buffer to logical output size; pass clicks through
+    // (the click-cancel is global in Cursor::handleButton).
+    wlr_scene_buffer_set_dest_size(sceneBuf, rendered.logicalWidth, rendered.logicalHeight);
+    sceneBuf->point_accepts_input = [](wlr_scene_buffer*, double*, double*) -> bool { return false; };
+
+    // Position: centered on both axes of the preferred output.
+    if (haveOutput) {
+      const int x = outputBox.x + (outputBox.width - rendered.logicalWidth) / 2;
+      const int y = outputBox.y + (outputBox.height - rendered.logicalHeight) / 2;
+      wlr_scene_node_set_position(&scene.tree->node, x, y);
+    } else {
+      wlr_scene_node_set_position(&scene.tree->node, kMargin, kMargin);
+    }
+    return true;
+  }
+
+  RemoteDesktopRenderOutcome renderRemoteDesktopCandidates(
+      const RemoteDesktopPrompt& prompt, std::span<const RemoteDesktopCandidateOutput> candidates,
+      ConfirmPanelScene& scene, wlr_scene_tree* parent, const ConfirmPanelOps& ops
+  ) {
+    scene.clear();
+    RemoteDesktopRenderOutcome outcome;
+
+    const auto& colors = config().colors;
+    const std::string headingColor = rgbaHex(colors.warning);
+    const std::string textColor = rgbaHex(colors.textPrimary);
+
+    const auto tryCandidate = [&](const RemoteDesktopCandidateOutput& candidate) -> RenderResult {
+      if (candidate.output == nullptr || !candidate.enabled) {
+        return RenderResult::NoFit;
+      }
+      const auto layout = layoutRemoteDesktopPrompt(
+          prompt, candidate.width, candidate.height, candidate.scale, headingColor, textColor
+      );
+      if (!layout) {
+        return RenderResult::NoFit;
+      }
+      const std::string markup = layout->params.markup;
+      TextBufferResult rendered = ops.renderText ? ops.renderText(layout->params) : renderTextBuffer(layout->params);
+      if (rendered.buffer == nullptr) {
+        return RenderResult::Failed;
+      }
+      if (rendered.logicalWidth > candidate.width - 2 * kMargin
+          || rendered.logicalHeight > candidate.height - 2 * kMargin) {
+        wlr_buffer_drop(rendered.buffer);
+        return RenderResult::NoFit;
+      }
+      ++outcome.panelAttempts;
+      const wlr_box area{candidate.x, candidate.y, candidate.width, candidate.height};
+      if (!buildConfirmPanelScene(scene, parent, rendered, area, true, false, ops)) {
+        return RenderResult::Failed;
+      }
+      outcome.hostOutput = candidate.output;
+      outcome.area = {area.x, area.y, area.width, area.height};
+      outcome.scale = candidate.scale;
+      outcome.renderedText = formatRemoteDesktopPrompt(prompt);
+      outcome.renderedMarkup = markup;
+      outcome.renderedCanRemember = canRememberRemoteDesktopPrompt(prompt);
+      return RenderResult::Shown;
+    };
+
+    for (const RemoteDesktopCandidateOutput& candidate : candidates) {
+      const RenderResult result = tryCandidate(candidate);
+      if (result == RenderResult::Shown) {
+        outcome.result = RenderResult::Shown;
+        return outcome;
+      }
+      if (result == RenderResult::Failed) {
+        scene.clear();
+        outcome.result = RenderResult::Failed;
+        return outcome;
+      }
+    }
+    outcome.result = RenderResult::NoFit;
+    return outcome;
+  }
+
   QuitConfirm::QuitConfirm(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
 
   QuitConfirm::~QuitConfirm() { hide(); }
@@ -355,12 +495,10 @@ namespace umbriel {
     render();
   }
 
+  void QuitConfirm::clearScene() { m_scene.clear(); }
+
   void QuitConfirm::hide() {
-    if (m_tree != nullptr) {
-      m_shadow.reset();
-      wlr_scene_node_destroy(&m_tree->node);
-      m_tree = nullptr;
-    }
+    clearScene();
     m_shortcuts.clear();
     m_shortcutLayout.reset();
     m_shortcutPage = 0;
@@ -372,7 +510,7 @@ namespace umbriel {
   }
 
   bool QuitConfirm::relayout() {
-    if (m_tree == nullptr) {
+    if (!visible()) {
       return false;
     }
     render();
@@ -380,18 +518,14 @@ namespace umbriel {
   }
 
   void QuitConfirm::render() {
-    // Destroy previous subtree.
-    if (m_tree != nullptr) {
-      m_shadow.reset();
-      wlr_scene_node_destroy(&m_tree->node);
-      m_tree = nullptr;
-    }
+    // Destroy previous subtree without clearing immutable request state.
+    clearScene();
     if (m_kind == Kind::GlobalShortcuts) {
       renderShortcutApproval();
       return;
     }
     if (m_kind == Kind::RemoteDesktop) {
-      renderRemoteDesktop();
+      (void)renderRemoteDesktop();
       return;
     }
 
@@ -498,118 +632,55 @@ namespace umbriel {
     renderPanel(rendered, area, true);
   }
 
-  void QuitConfirm::renderRemoteDesktop() {
+  RenderResult QuitConfirm::renderRemoteDesktop() {
     m_remoteDesktopOutput = nullptr;
     m_remoteDesktopArea = {};
     m_remoteDesktopScale = 1.0;
 
-    const auto& colors = config().colors;
-    const std::string headingColor = rgbaHex(colors.warning);
-    const std::string textColor = rgbaHex(colors.textPrimary);
-
-    const auto tryOutput = [&](wlr_output* output) -> bool {
+    std::vector<RemoteDesktopCandidateOutput> candidates;
+    candidates.reserve(m_server.outputs().size());
+    const auto appendCandidate = [&](wlr_output* output) {
       if (output == nullptr || !output->enabled) {
-        return false;
+        return;
       }
       const Output* owner = m_server.outputFromWlr(output);
       if (owner == nullptr || !owner->desktopEnabled()) {
-        return false;
+        return;
       }
       const wlr_box area = effectiveUsableArea(*owner);
-      const auto layout = layoutRemoteDesktopPrompt(
-          m_remoteDesktop, area.width, area.height, output->scale, headingColor, textColor
-      );
-      if (!layout) {
-        return false;
-      }
-      TextBufferResult rendered = renderTextBuffer(layout->params);
-      if (rendered.buffer == nullptr) {
-        return false;
-      }
-      if (rendered.logicalWidth > area.width - 2 * kMargin || rendered.logicalHeight > area.height - 2 * kMargin) {
-        wlr_buffer_drop(rendered.buffer);
-        return false;
-      }
-      renderPanel(rendered, area, true);
-      if (!visible()) {
-        return false;
-      }
-      m_remoteDesktopOutput = output;
-      m_remoteDesktopArea = {area.x, area.y, area.width, area.height};
-      m_remoteDesktopScale = output->scale;
-      return true;
+      candidates.push_back(RemoteDesktopCandidateOutput{
+          .output = output,
+          .x = area.x,
+          .y = area.y,
+          .width = area.width,
+          .height = area.height,
+          .scale = output->scale,
+          .enabled = true,
+      });
     };
 
     wlr_output* preferred = m_server.preferredOutput();
-    if (tryOutput(preferred)) {
-      return;
-    }
+    appendCandidate(preferred);
     for (const auto& candidate : m_server.outputs()) {
-      wlr_output* wlrOutput = candidate->wlr();
-      if (wlrOutput != preferred && tryOutput(wlrOutput)) {
-        return;
+      if (candidate->wlr() != preferred) {
+        appendCandidate(candidate->wlr());
       }
     }
+
+    const RemoteDesktopRenderOutcome outcome =
+        renderRemoteDesktopCandidates(m_remoteDesktop, candidates, m_scene, m_parent);
+    if (outcome.result == RenderResult::Shown) {
+      m_remoteDesktopOutput = outcome.hostOutput;
+      m_remoteDesktopArea = outcome.area;
+      m_remoteDesktopScale = outcome.scale;
+    }
+    return outcome.result;
   }
 
-  void QuitConfirm::renderPanel(TextBufferResult rendered, const wlr_box& outputBox, bool haveOutput) {
-    m_tree = wlr_scene_tree_create(m_parent);
-    if (m_tree == nullptr) {
-      wlr_buffer_drop(rendered.buffer);
-      return;
-    }
-    const auto& colors = config().colors;
-    const auto& accent = m_kind == Kind::SessionQuit ? colors.error : colors.warning;
-
-    // Shadow, colored border, rounded panel, then text.
-    const int cornerRadius = config().appearance.cornerRadius;
-    m_shadow.update(m_tree, rendered.logicalWidth, rendered.logicalHeight, kBorderWidth, cornerRadius);
-
-    float borderColor[4]{};
-    premultiplied(borderColor, accent, 1.0F);
-    wlr_scene_border* panelBorder = wlr_scene_border_create(m_tree, borderColor, borderColor);
-    if (panelBorder == nullptr) {
-      wlr_buffer_drop(rendered.buffer);
-      hide();
-      return;
-    }
-    applyBorderGeometry(
-        panelBorder, makeBorderRing(rendered.logicalWidth, rendered.logicalHeight, cornerRadius, kBorderWidth, 0),
-        kBorderWidth, 0
+  bool QuitConfirm::renderPanel(TextBufferResult rendered, const wlr_box& outputBox, bool haveOutput) {
+    return buildConfirmPanelScene(
+        m_scene, m_parent, rendered, outputBox, haveOutput, m_kind == Kind::SessionQuit
     );
-
-    float panelColor[4]{};
-    premultiplied(panelColor, colors.background, 1.0F);
-    wlr_scene_rect* panelRect =
-        wlr_scene_rect_create(m_tree, rendered.logicalWidth, rendered.logicalHeight, panelColor);
-    if (panelRect == nullptr) {
-      wlr_buffer_drop(rendered.buffer);
-      hide();
-      return;
-    }
-    wlr_scene_rect_set_corner_radius(panelRect, nestedRadius(cornerRadius, kBorderWidth));
-    (void)panelRect;
-
-    wlr_scene_buffer* sceneBuf = wlr_scene_buffer_create(m_tree, rendered.buffer);
-    wlr_buffer_drop(rendered.buffer); // scene holds the lock
-    if (sceneBuf != nullptr) {
-      // Map device-pixel buffer to logical output size; pass clicks through
-      // (the click-cancel is global in Cursor::handleButton).
-      wlr_scene_buffer_set_dest_size(sceneBuf, rendered.logicalWidth, rendered.logicalHeight);
-      sceneBuf->point_accepts_input = [](wlr_scene_buffer*, double*, double*) -> bool { return false; };
-    } else {
-      hide();
-      return;
-    }
-
-    // Position: centered on both axes of the preferred output.
-    if (haveOutput) {
-      const int x = outputBox.x + (outputBox.width - rendered.logicalWidth) / 2;
-      const int y = outputBox.y + (outputBox.height - rendered.logicalHeight) / 2;
-      wlr_scene_node_set_position(&m_tree->node, x, y);
-    } else {
-      wlr_scene_node_set_position(&m_tree->node, kMargin, kMargin);
-    }
   }
 
 } // namespace umbriel
