@@ -97,7 +97,12 @@ namespace umbriel {
     void stopXwaylandTransport();
     int socketFd() const;
 
-    std::optional<PortalConnection> openPortal(uint32_t allowedPortalDevices, DisconnectCallback onDisconnect = {});
+    static constexpr int kDefaultPortalHandshakeTimeoutMs = 10000;
+
+    std::optional<PortalConnection> openPortal(
+        uint32_t allowedPortalDevices, DisconnectCallback onDisconnect = {},
+        int handshakeTimeoutMs = kDefaultPortalHandshakeTimeoutMs
+    );
 
     bool ownsDevice(const wlr_input_device* device) const;
     void setAuthenticate(PeerAuthentication authenticate);

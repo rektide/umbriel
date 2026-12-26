@@ -268,23 +268,44 @@ namespace umbriel {
     Impl* owner = nullptr;
     eis* context = nullptr;
     wl_event_source* eventSource = nullptr;
+    wl_event_source* handshakeTimer = nullptr;
     uint32_t allowedCapabilities = 0;
     DisconnectCallback onDisconnect;
     DisconnectCallback pendingDisconnect;
     std::unique_ptr<Impl::Client> client;
     bool clientSeen = false;
+    bool handshakeFailed = false;
     bool closed = false;
     bool tornDown = false;
     int guardDepth = 0;
 
+    void cancelHandshakeTimer() {
+      if (handshakeTimer != nullptr) {
+        wl_event_source_remove(handshakeTimer);
+        handshakeTimer = nullptr;
+      }
+    }
+
+    static void onEisLog(eis* eisContext, eis_log_priority priority, const char* message, eis_log_context*) {
+      auto* state = static_cast<State*>(eis_get_user_data(eisContext));
+      if (state == nullptr || state->closed || state->clientSeen || priority < EIS_LOG_PRIORITY_WARNING) {
+        return;
+      }
+      kLog.warn("portal EI handshake error: {}", message != nullptr ? message : "");
+      state->handshakeFailed = true;
+    }
+
     ~State() {
       if (!tornDown) {
+        cancelHandshakeTimer();
         if (eventSource != nullptr) {
           wl_event_source_remove(eventSource);
           eventSource = nullptr;
         }
         client.reset();
         if (context != nullptr) {
+          eis_log_set_handler(context, nullptr);
+          eis_set_user_data(context, nullptr);
           eis_unref(context);
           context = nullptr;
         }
@@ -298,6 +319,7 @@ namespace umbriel {
         return;
       }
       closed = true;
+      cancelHandshakeTimer();
       if (eventSource != nullptr) {
         wl_event_source_remove(eventSource);
         eventSource = nullptr;
@@ -338,6 +360,8 @@ namespace umbriel {
         client.reset();
       }
       if (context != nullptr) {
+        eis_log_set_handler(context, nullptr);
+        eis_set_user_data(context, nullptr);
         eis_unref(context);
         context = nullptr;
       }
@@ -347,7 +371,7 @@ namespace umbriel {
       }
     }
 
-    void dispatch() {
+    void dispatch(uint32_t mask) {
       auto self = shared_from_this();
       ++guardDepth;
       if (!closed && context != nullptr) {
@@ -357,6 +381,9 @@ namespace umbriel {
             handleEvent(event);
           }
           eis_event_unref(event);
+        }
+        if (!closed && ((mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) != 0 || (!clientSeen && handshakeFailed))) {
+          closeInternal(true);
         }
       }
       --guardDepth;
@@ -371,6 +398,12 @@ namespace umbriel {
       if (handle == nullptr) {
         return;
       }
+      if (type == EIS_EVENT_CLIENT_DISCONNECT) {
+        if (!closed && (!clientSeen || (client != nullptr && handle == client->handle))) {
+          closeInternal(true);
+        }
+        return;
+      }
       if (type == EIS_EVENT_CLIENT_CONNECT) {
         if (closed || owner == nullptr || clientSeen || !eis_client_is_sender(handle) || owner->sessionLocked()) {
           eis_client_disconnect(handle);
@@ -380,6 +413,7 @@ namespace umbriel {
           return;
         }
         clientSeen = true;
+        cancelHandshakeTimer();
         auto peer = std::make_unique<Impl::Client>();
         peer->handle = eis_client_ref(handle);
         peer->coordinateSpace = CoordinateSpace::Logical;
@@ -405,10 +439,6 @@ namespace umbriel {
         return;
       }
       if (client == nullptr || handle != client->handle || closed || owner == nullptr) {
-        return;
-      }
-      if (type == EIS_EVENT_CLIENT_DISCONNECT) {
-        closeInternal(true);
         return;
       }
       if (type == EIS_EVENT_SEAT_BIND) {
@@ -962,7 +992,7 @@ namespace umbriel {
   int EisInput::socketFd() const { return m_impl->socketFd; }
 
   std::optional<EisInput::PortalConnection>
-  EisInput::openPortal(uint32_t allowedPortalDevices, DisconnectCallback onDisconnect) {
+  EisInput::openPortal(uint32_t allowedPortalDevices, DisconnectCallback onDisconnect, int handshakeTimeoutMs) {
     if (m_impl->shuttingDown || m_impl->sessionLocked() || m_impl->host.loop == nullptr) {
       return std::nullopt;
     }
@@ -975,10 +1005,16 @@ namespace umbriel {
     state->allowedCapabilities = *allowedCapabilities;
     state->onDisconnect = std::move(onDisconnect);
     state->context = eis_new(state.get());
+    if (state->context != nullptr) {
+      eis_log_set_handler(state->context, PortalEndpoint::State::onEisLog);
+      eis_log_set_priority(state->context, EIS_LOG_PRIORITY_WARNING);
+    }
     const int setupResult = state->context == nullptr ? -ENOMEM : eis_setup_backend_fd(state->context);
     if (setupResult != 0) {
       kLog.error("failed to create portal EI backend: {}", std::strerror(-setupResult));
       if (state->context != nullptr) {
+        eis_log_set_handler(state->context, nullptr);
+        eis_set_user_data(state->context, nullptr);
         eis_unref(state->context);
         state->context = nullptr;
       }
@@ -990,6 +1026,8 @@ namespace umbriel {
     const int clientFd = eis_backend_fd_add_client(state->context);
     if (clientFd < 0) {
       kLog.error("failed to mint portal EI client fd: {}", std::strerror(-clientFd));
+      eis_log_set_handler(state->context, nullptr);
+      eis_set_user_data(state->context, nullptr);
       eis_unref(state->context);
       state->context = nullptr;
       state->tornDown = true;
@@ -999,9 +1037,9 @@ namespace umbriel {
     }
     ensureCloexec(clientFd);
     state->eventSource = wl_event_loop_add_fd(
-        m_impl->host.loop, eis_get_fd(state->context), WL_EVENT_READABLE,
-        [](int, uint32_t, void* data) -> int {
-          static_cast<PortalEndpoint::State*>(data)->dispatch();
+        m_impl->host.loop, eis_get_fd(state->context), WL_EVENT_READABLE | WL_EVENT_HANGUP | WL_EVENT_ERROR,
+        [](int, uint32_t mask, void* data) -> int {
+          static_cast<PortalEndpoint::State*>(data)->dispatch(mask);
           return 0;
         },
         state.get()
@@ -1009,12 +1047,44 @@ namespace umbriel {
     if (state->eventSource == nullptr) {
       kLog.error("failed to watch portal EI events");
       ::close(clientFd);
+      eis_log_set_handler(state->context, nullptr);
+      eis_set_user_data(state->context, nullptr);
       eis_unref(state->context);
       state->context = nullptr;
       state->tornDown = true;
       state->closed = true;
       state->owner = nullptr;
       return std::nullopt;
+    }
+    if (handshakeTimeoutMs > 0) {
+      state->handshakeTimer = wl_event_loop_add_timer(
+          m_impl->host.loop,
+          [](void* data) -> int {
+            auto* endpoint = static_cast<PortalEndpoint::State*>(data);
+            if (!endpoint->closed && !endpoint->clientSeen) {
+              kLog.warn("portal EI client did not complete handshake before deadline");
+              endpoint->closeInternal(true);
+            }
+            return 0;
+          },
+          state.get()
+      );
+      if (state->handshakeTimer == nullptr
+          || wl_event_source_timer_update(state->handshakeTimer, handshakeTimeoutMs) != 0) {
+        kLog.error("failed to arm portal EI handshake timer");
+        state->cancelHandshakeTimer();
+        wl_event_source_remove(state->eventSource);
+        state->eventSource = nullptr;
+        ::close(clientFd);
+        eis_log_set_handler(state->context, nullptr);
+        eis_set_user_data(state->context, nullptr);
+        eis_unref(state->context);
+        state->context = nullptr;
+        state->tornDown = true;
+        state->closed = true;
+        state->owner = nullptr;
+        return std::nullopt;
+      }
     }
     m_impl->portalEndpoints.push_back(state);
     return PortalConnection{

@@ -874,4 +874,141 @@ UMBRIEL_TEST(idleRebuildReentrantCloseDefersEndpointTeardownCleanly) {
   CHECK(!f.buttons[1].pressed);
 }
 
+UMBRIEL_TEST(earlyFdCloseWithoutLibeiFiresDisconnectPromptly) {
+  Fixture f;
+  // Case 1: immediate close without reading libeis's initial handshake_version message (ECONNRESET path).
+  {
+    int disconnects = 0;
+    auto conn = f.eis->openPortal(kPortalDeviceKeyboard, [&] { ++disconnects; }, 10000);
+    CHECK(conn.has_value());
+    if (!conn) {
+      return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    ::close(conn->clientFd);
+    CHECK(f.pumpUntil({}, [&] { return disconnects == 1; }, 500));
+    const auto elapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    CHECK(elapsedMs < 500);
+    CHECK(!conn->endpoint.active());
+    CHECK_EQ(disconnects, 1);
+    conn->endpoint.close();
+    CHECK_EQ(disconnects, 1);
+  }
+
+  // Case 2: peer drains handshake_version then closes cleanly (EOF path).
+  {
+    int disconnects = 0;
+    auto conn = f.eis->openPortal(kPortalDevicePointer, [&] { ++disconnects; }, 10000);
+    CHECK(conn.has_value());
+    if (!conn) {
+      return;
+    }
+    pollfd pfd{.fd = conn->clientFd, .events = POLLIN, .revents = 0};
+    if (poll(&pfd, 1, 100) > 0 && (pfd.revents & POLLIN) != 0) {
+      char buf[256];
+      (void)::read(conn->clientFd, buf, sizeof(buf));
+    }
+    ::close(conn->clientFd);
+    CHECK(f.pumpUntil({}, [&] { return disconnects == 1; }, 500));
+    CHECK(!conn->endpoint.active());
+    CHECK_EQ(disconnects, 1);
+  }
+}
+
+UMBRIEL_TEST(silentPeerClosesWhenHandshakeDeadlineExpires) {
+  Fixture f;
+  int disconnects = 0;
+  auto conn = f.eis->openPortal(kPortalDeviceKeyboard, [&] { ++disconnects; }, 50);
+  CHECK(conn.has_value());
+  if (!conn) {
+    return;
+  }
+
+  // Keep clientFd open without initializing libei -> handshake timer must tear it down cleanly.
+  CHECK(f.pumpUntil({}, [&] { return disconnects == 1; }, 1000));
+  CHECK(!conn->endpoint.active());
+  CHECK_EQ(disconnects, 1);
+
+  pollfd pfd{.fd = conn->clientFd, .events = POLLIN | POLLOUT, .revents = 0};
+  CHECK(poll(&pfd, 1, 0) >= 0);
+  CHECK((pfd.revents & POLLHUP) != 0);
+  ::close(conn->clientFd);
+  conn->endpoint.close();
+  CHECK_EQ(disconnects, 1);
+}
+
+UMBRIEL_TEST(delayedSuccessfulConnectCancelsHandshakeTimerAndDeliversInputAfterDeadline) {
+  Fixture f;
+  int disconnects = 0;
+  auto conn = f.eis->openPortal(kPortalDeviceKeyboard, [&] { ++disconnects; }, 120);
+  CHECK(conn.has_value());
+  if (!conn) {
+    return;
+  }
+
+  // Wait ~25ms before connecting (well inside the 120ms deadline).
+  const auto waitStart = std::chrono::steady_clock::now();
+  while (std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(25)) {
+    wl_event_loop_dispatch(f.loop, 5);
+  }
+  CHECK(conn->endpoint.active());
+  CHECK_EQ(disconnects, 0);
+
+  Fixture::EiClient client(true, "delayed-sender", conn->clientFd);
+  CHECK(f.pumpUntil({&client}, [&] { return client.seat != nullptr; }));
+  ei_seat_bind_capabilities(client.seat, EI_DEVICE_CAP_KEYBOARD, nullptr);
+  CHECK(f.pumpUntil({&client}, [&] { return client.devices.size() == 1U; }));
+
+  // Keep pumping past the original 120ms deadline (to 180ms) to verify the timer was cancelled.
+  while (std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(180)) {
+    wl_event_loop_dispatch(f.loop, 10);
+    client.pump();
+  }
+  CHECK(conn->endpoint.active());
+  CHECK(!client.disconnected);
+  CHECK_EQ(disconnects, 0);
+
+  // Input still works after the original deadline would have elapsed!
+  ei_device* kbd = client.findDevice(EI_DEVICE_CAP_KEYBOARD);
+  CHECK(kbd != nullptr);
+  if (kbd == nullptr) {
+    return;
+  }
+  ei_device_start_emulating(kbd, 1);
+  ei_device_keyboard_key(kbd, KEY_Q, true);
+  ei_device_keyboard_key(kbd, KEY_Q, false);
+  ei_device_frame(kbd, ei_now(client.context));
+  CHECK(f.pumpUntil({&client}, [&] { return f.keys.size() == 2U; }));
+  CHECK_EQ(f.keys[0].keycode, static_cast<uint32_t>(KEY_Q));
+  CHECK(f.keys[0].pressed);
+  CHECK(!f.keys[1].pressed);
+}
+
+UMBRIEL_TEST(normalConnectAndClientDisconnectNotifiesOnce) {
+  Fixture f;
+  int disconnects = 0;
+  auto conn = f.eis->openPortal(kPortalDeviceKeyboard, [&] { ++disconnects; }, 200);
+  CHECK(conn.has_value());
+  if (!conn) {
+    return;
+  }
+
+  {
+    Fixture::EiClient client(true, "normal-disconnect", conn->clientFd);
+    CHECK(f.pumpUntil({&client}, [&] { return client.seat != nullptr; }));
+    ei_seat_bind_capabilities(client.seat, EI_DEVICE_CAP_KEYBOARD, nullptr);
+    CHECK(f.pumpUntil({&client}, [&] { return client.devices.size() == 1U; }));
+    CHECK(conn->endpoint.active());
+    CHECK_EQ(disconnects, 0);
+    // Destroy EiClient -> closes client side cleanly.
+  }
+
+  CHECK(f.pumpUntil({}, [&] { return disconnects == 1; }, 500));
+  CHECK(!conn->endpoint.active());
+  CHECK_EQ(disconnects, 1);
+  conn->endpoint.close();
+  CHECK_EQ(disconnects, 1);
+}
+
 int main() { return RUN_TESTS(); }
