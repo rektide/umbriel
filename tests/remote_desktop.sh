@@ -186,7 +186,7 @@ COMPOSITOR_PID=$!
 PIDS+=("$COMPOSITOR_PID")
 
 source "$REPO/tests/harness/lib.sh"
-await_events "$RUNTIME/compositor.log" 'ready display=' 1 "isolated physical-input compositor"
+await_lines "$RUNTIME/compositor.log" 'ready display=' 1 0.3
 export WAYLAND_DISPLAY
 WAYLAND_DISPLAY=$(sed -n 's/^ready display=\([^ ]*\).*/\1/p' "$RUNTIME/compositor.log" | head -1)
 export UMBRIEL_SOCKET
@@ -417,7 +417,7 @@ if [[ $SKIP_PIPEWIRE != 1 ]]; then
     exit 1
   fi
 
-  send consume-pipewire
+  send 'consume-pipewire --require-shm-seal'
   await_events "$COMBINED_LOG" 'pipewire-fd ok=1' 1 "ScreenCast.OpenPipeWireRemote"
   await_events "$COMBINED_LOG" "pw-consumer-ready node=$stream_node" 1 "PipeWire consumer connected on portal FD"
 
@@ -439,8 +439,17 @@ if [[ $SKIP_PIPEWIRE != 1 ]]; then
   fi
   pw-link 'umbriel-screen-capture:capture_1' 'umbriel-rd-test-consumer:input_1'
   await_events "$COMBINED_LOG" \
-    "pw-frame=${stream_width}x${stream_height} number=[1-9][0-9]* node=${stream_node} pixels=.*3388cc.* nonzero=1" \
-    1 "real PipeWire video frame on portal FD"
+    "pw-frame=${stream_width}x${stream_height} number=[1-9][0-9]* node=${stream_node} pixels=.*3388cc.* nonzero=1 data_type=MemFd seals=0x[0-9a-f][0-9a-f]* format=[^ ][^ ]* stride=[1-9][0-9]*" \
+    1 "real sealed SHM PipeWire video frame on portal FD"
+
+  pw_frame_line=$(grep '^pw-frame=' "$COMBINED_LOG" | head -1)
+  pw_seals=$(sed -n 's/.* seals=\(0x[0-9a-fA-F]*\).*/\1/p' <<< "$pw_frame_line")
+  if [[ -z $pw_seals ]] || (( (pw_seals & 2) == 0 )); then
+    echo "received PipeWire MemFd frame missing F_SEAL_SHRINK bit: '$pw_frame_line'"
+    cat "$COMBINED_LOG"
+    exit 1
+  fi
+  echo "verified combined PipeWire frame: $pw_frame_line"
 
   send connect
   await_events "$COMBINED_LOG" 'ei-connected' 1 "combined EI connected"
