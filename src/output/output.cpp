@@ -1771,7 +1771,7 @@ namespace umbriel {
 
     if (powered) {
       m_gammaDirty = true;
-      markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
+      markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop | Dirty::QuitConfirm);
       if (m_server->sessionLocked()) {
         m_server->updateLockBlank();
       }
@@ -2329,7 +2329,7 @@ namespace umbriel {
       m_server->updateColorPreferences();
     }
     wlr_output_state_finish(&state);
-    markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
+    markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop | Dirty::QuitConfirm);
     if (m_server->sessionLocked()) {
       m_server->updateLockBlank();
     }
@@ -2887,7 +2887,7 @@ namespace umbriel {
       return;
     }
     if ((event->state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED)) != 0) {
-      markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
+      markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop | Dirty::QuitConfirm);
       m_gammaDirty = true;
       m_vrrTransition.reset();
       updateHdrAvailability();

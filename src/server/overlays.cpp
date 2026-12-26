@@ -43,10 +43,18 @@ namespace umbriel {
   }
 
   void Overlays::relayoutConfirmation() {
-    if (m_confirmation != nullptr
-        && m_confirmation->relayout()
-        && m_confirmation->kind() == QuitConfirm::Kind::GlobalShortcuts) {
-      m_server.permissions().failGlobalShortcuts();
+    if (m_confirmation != nullptr && m_confirmation->relayout()) {
+      if (m_confirmation->kind() == QuitConfirm::Kind::GlobalShortcuts) {
+        m_server.permissions().failGlobalShortcuts();
+      } else if (m_confirmation->kind() == QuitConfirm::Kind::RemoteDesktop) {
+        m_server.permissions().failRemoteDesktop();
+      }
+    }
+  }
+
+  void Overlays::onOutputRemoved(const wlr_output* output) {
+    if (m_confirmation != nullptr && m_confirmation->onOutputRemoved(output)) {
+      m_server.permissions().failRemoteDesktop();
     }
   }
 

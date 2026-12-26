@@ -41,6 +41,7 @@
 #include "server/overlays.h"
 #include "server/permissions.h"
 #include "server/pointer_devices.h"
+#include "server/remote_desktop.h"
 #include "server/shell_material.h"
 #include "server/switches.h"
 #include "server/syncobj_acquire_barrier.h"
@@ -137,6 +138,7 @@ namespace umbriel {
       // Resolved on first use: security-context metadata is attached after the client-created signal.
       std::optional<std::vector<std::string>> securityContextGlobals;
       std::optional<bool> advertiseScreenshots;
+      std::optional<bool> advertiseRemoteDesktop;
     };
 
     void onClientGlobalPolicyDestroy(wl_listener* listener, void* /*data*/) {
@@ -186,6 +188,12 @@ namespace umbriel {
           policy->advertiseScreenshots = ScreenshotProtocol::visible(*server, client);
         }
         return *policy->advertiseScreenshots;
+      }
+      if (interfaceName == "umbriel_remote_desktop_manager_v1") {
+        if (!policy->advertiseRemoteDesktop.has_value()) {
+          policy->advertiseRemoteDesktop = RemoteDesktop::visible(*server, client);
+        }
+        return *policy->advertiseRemoteDesktop;
       }
       if (const wlr_security_context_v1_state* context = server->clientSecurityContext(client);
           context != nullptr && !isAllowedSecurityContextGlobal(interfaceName)) {
@@ -364,9 +372,12 @@ namespace umbriel {
         m_seat->notifyPointerModifiers(true);
       } else if (!sessionLocked()) {
         refocus();
-        if (m_eisInput != nullptr) {
-          if (wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat->wlr()); keyboard != nullptr) {
+        if (wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat->wlr()); keyboard != nullptr) {
+          if (m_eisInput != nullptr) {
             m_eisInput->updateModifiers(keyboard->modifiers);
+          }
+          if (m_remoteDesktop != nullptr) {
+            m_remoteDesktop->updateModifiers(keyboard->modifiers);
           }
         }
       }
@@ -374,6 +385,10 @@ namespace umbriel {
     if ((capabilities & 2U) != 0 && m_cursor != nullptr) {
       m_cursor->setInputCaptured(active);
     }
+  }
+
+  bool Server::hasActiveOrPendingRemoteDesktop() const {
+    return m_remoteDesktop != nullptr && m_remoteDesktop->hasActiveOrPending();
   }
 
   bool Server::physicalInputDevice(const wlr_input_device* device) const {
@@ -395,7 +410,10 @@ namespace umbriel {
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
       }
-      if (self->m_permissions->captureApprovalPending()) {
+      if (self->m_remoteDesktop != nullptr) {
+        self->m_remoteDesktop->suspendForLockOrInactive();
+      }
+      if (self->m_permissions->captureApprovalPending() || self->m_permissions->remoteDesktopApprovalPending()) {
         self->m_permissions->dismissConfirmation();
       }
     }
@@ -828,6 +846,10 @@ namespace umbriel {
       m_globalShortcuts.reset();
       wl_display_flush_clients(m_display);
     }
+    if (m_remoteDesktop != nullptr) {
+      m_remoteDesktop.reset();
+      wl_display_flush_clients(m_display);
+    }
     m_inputCapture.reset();
     m_captureScaleProtocol.reset();
     m_outputRegionCaptureProtocol.reset();
@@ -1208,6 +1230,11 @@ namespace umbriel {
     });
     m_inputCapture->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelInputCapture(id); });
     m_inputCapture->setActiveChanged([this](bool active) { inputCaptureStateChanged(active); });
+    m_remoteDesktop = std::make_unique<RemoteDesktop>(*this);
+    m_remoteDesktop->setAuthorize([this](uint64_t id, RemoteDesktopPrompt prompt) {
+      m_permissions->requestRemoteDesktop(id, std::move(prompt));
+    });
+    m_remoteDesktop->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelRemoteDesktop(id); });
     m_globalShortcuts = std::make_unique<GlobalShortcuts>(*this);
     m_globalShortcuts->setAuthorize([this](auto id, auto application, const auto& bind) {
       m_permissions->requestGlobalShortcuts(id, application, bind);
@@ -1222,20 +1249,25 @@ namespace umbriel {
       }
     }
 
+    // Construct the EIS seat service unconditionally so portal injection and virtual-device
+    // classification work even on Wayland-only sessions or when Xwayland fails to start.
+    m_eisInput = std::make_unique<EisInput>(*this);
+    m_eisInput->setAuthenticate([this](pid_t peer) {
+      return m_xwayland != nullptr && m_xwayland->authenticateInputPeer(peer);
+    });
+    m_eisInput->setAuthorize([this](uint64_t id, std::string_view name) {
+      m_permissions->requestInputEmulation(id, name);
+    });
+    m_eisInput->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelInputEmulation(id); });
+
     // Create the Xwayland server before session services and autostart so X11
     // applications can connect. It starts lazily: the X display socket exists
     // now, and Xwayland itself spawns when the first X client connects.
     if (config().general.xwayland) {
-      m_eisInput = std::make_unique<EisInput>(*this);
-      m_eisInput->setAuthenticate([this](pid_t peer) {
-        return m_xwayland != nullptr && m_xwayland->authenticateInputPeer(peer);
-      });
-      m_eisInput->setAuthorize([this](uint64_t id, std::string_view name) {
-        m_permissions->requestInputEmulation(id, name);
-      });
-      m_eisInput->setAuthorizationCancelled([this](uint64_t id) { m_permissions->cancelInputEmulation(id); });
       m_xwayland = std::make_unique<Xwayland>(*this);
-      if (m_xwayland->available() && m_xwayland->setInputSocket(m_eisInput->socketFd())) {
+      if (m_xwayland->available()
+          && m_eisInput->startXwaylandTransport()
+          && m_xwayland->setInputSocket(m_eisInput->socketFd())) {
         setenv("DISPLAY", m_xwayland->displayName(), 1);
       } else {
         // A creation failure already logged itself in the Xwayland constructor; only this branch is otherwise silent.
@@ -1243,7 +1275,7 @@ namespace umbriel {
           kLog.error("Xwayland could not expose its EIS input socket; X11 applications will not work");
         }
         m_xwayland.reset();
-        m_eisInput.reset();
+        m_eisInput->stopXwaylandTransport();
       }
     }
 
@@ -1385,6 +1417,10 @@ namespace umbriel {
     m_stopping = true;
     m_greeter.stop();
     m_permissions->failGlobalShortcuts();
+    if (m_remoteDesktop != nullptr) {
+      m_remoteDesktop->stopAllUnavailable();
+      wl_display_flush_clients(m_display);
+    }
     if (m_globalShortcuts != nullptr) {
       m_globalShortcuts->suspend();
       wl_display_flush_clients(m_display);

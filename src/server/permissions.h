@@ -12,6 +12,7 @@
 namespace umbriel {
   class Output;
   class QuitConfirm;
+  struct RemoteDesktopPrompt;
   class Server;
   class View;
   enum class KeybindAction;
@@ -54,6 +55,9 @@ namespace umbriel {
     void requestInputCapture(uint64_t id, std::string_view name, uint32_t persistMode);
     void cancelInputCapture(uint64_t id);
     bool captureApprovalPending() const { return m_pendingCaptureId != 0; }
+    void requestRemoteDesktop(uint64_t id, RemoteDesktopPrompt prompt);
+    void cancelRemoteDesktop(uint64_t id);
+    bool remoteDesktopApprovalPending() const { return m_pendingRemoteDesktopId != 0; }
     void requestGlobalShortcuts(uint64_t id, std::string_view application, const GlobalShortcutBind& bind);
     [[nodiscard]] bool requestGlobalShortcutEdit(GlobalShortcutEdit edit);
     void cancelGlobalShortcuts(uint64_t id);
@@ -61,6 +65,8 @@ namespace umbriel {
     void confirmScreenCastDynamic();
     void confirmInputEmulation();
     void confirmInputCapture(bool remember = false);
+    void confirmRemoteDesktop(bool remember = false);
+    void failRemoteDesktop();
     void confirmGlobalShortcuts();
     void failGlobalShortcuts();
     // Denies whatever the visible confirmation asks and hides it.
@@ -93,6 +99,7 @@ namespace umbriel {
     uint64_t m_pendingGlobalShortcutsId = 0;
     std::optional<GlobalShortcutEdit> m_pendingGlobalShortcutEdit;
     uint64_t m_pendingCaptureId = 0;
+    uint64_t m_pendingRemoteDesktopId = 0;
     uint64_t m_pendingInputId = 0;
     std::string m_pendingInputName;
     std::unordered_set<std::string> m_allowedInputNames;

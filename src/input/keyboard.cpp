@@ -14,6 +14,7 @@
 #include "overview/overview.h"
 #include "server/keyboards.h"
 #include "server/overlays.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "wlr.h"
 
@@ -287,6 +288,9 @@ namespace umbriel {
     if (!m_virtual && m_server->eisInput() != nullptr) {
       m_server->eisInput()->updateModifiers(m_keyboard->modifiers);
     }
+    if (!m_virtual && m_server->remoteDesktop() != nullptr) {
+      m_server->remoteDesktop()->updateModifiers(m_keyboard->modifiers);
+    }
     m_server->keyboards().rememberInputSource(*this);
     cancelRepeat();
     m_server->notifyIdleActivity();
@@ -327,8 +331,27 @@ namespace umbriel {
     auto* event = static_cast<wlr_keyboard_key_event*>(data);
     const bool freshPress =
         event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? m_pressedKeycodes.insert(event->keycode).second : false;
-    if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
-      m_pressedKeycodes.erase(event->keycode);
+    const bool wasPressed =
+        event->state == WL_KEYBOARD_KEY_STATE_RELEASED && m_pressedKeycodes.erase(event->keycode) > 0;
+    // Physical Ctrl+Alt+Escape stops all pending and live RemoteDesktop control
+    // immediately, ahead of shortcut inhibition, keybinds, and global shortcuts.
+    if (!m_virtual && m_server->hasActiveOrPendingRemoteDesktop()) {
+      const uint32_t physicalMods = m_server->physicalKeyboardModifiers();
+      if ((physicalMods & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) {
+        const xkb_keysym_t* emergencySyms = nullptr;
+        const int emergencyNsyms = xkb_state_key_get_syms(m_keyboard->xkb_state, event->keycode + 8, &emergencySyms);
+        const bool isEscape = std::ranges::any_of(
+            std::span(emergencySyms, emergencyNsyms > 0 ? static_cast<size_t>(emergencyNsyms) : 0),
+            [](xkb_keysym_t sym) { return sym == XKB_KEY_Escape; }
+        );
+        if (isEscape && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+          cancelRepeat();
+          m_server->cancelModifierTap();
+          m_server->remoteDesktop()->stopAllEmergency();
+          m_consumedKeycodes.insert(event->keycode);
+          return;
+        }
+      }
     }
     bool shortcutConsumed = false;
     if (GlobalShortcuts* shortcuts = m_server->globalShortcuts()) {
@@ -375,10 +398,33 @@ namespace umbriel {
     uint32_t modifiers = m_virtual ? wlr_keyboard_get_modifiers(m_keyboard) : m_server->keyboardModifiers(true);
     if (m_virtual && m_server->permissions().blocksVirtualKeyboard()) {
       if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-        m_consumedKeycodes.insert(event->keycode);
+        // Only suppress fresh presses; a repeat of a key already forwarded before review
+        // must not mark that key consumed and swallow its balancing release.
+        if (freshPress) {
+          m_consumedKeycodes.insert(event->keycode);
+        }
+        return;
+      }
+      if (m_repeatArmed && event->keycode == m_repeatKeycode) {
+        cancelRepeat();
+      }
+      m_server->pendingReleases().forgetPress(this, event->keycode);
+      if (m_consumedKeycodes.erase(event->keycode) > 0 || shortcutConsumed || !wasPressed) {
+        return;
+      }
+      // Balance a pre-review forwarded press without firing binds or dismissing review.
+      wlr_input_method_keyboard_grab_v2* grab = activeInputMethodGrab();
+      if (grab != nullptr) {
+        wlr_input_method_keyboard_grab_v2_set_keyboard(grab, m_keyboard);
+        wlr_input_method_keyboard_grab_v2_send_key(grab, event->time_msec, event->keycode, event->state);
       } else {
-        m_consumedKeycodes.erase(event->keycode);
-        m_server->pendingReleases().forgetPress(this, event->keycode);
+        const Overview* overview = m_server->overview();
+        const bool overviewOwnsKeyboard =
+            overview != nullptr && overview->active() && seat->keyboard_state.focused_surface == nullptr;
+        if (!overviewOwnsKeyboard) {
+          wlr_seat_set_keyboard(seat, m_keyboard);
+          wlr_seat_keyboard_notify_key(seat, event->time_msec, event->keycode, event->state);
+        }
       }
       return;
     }

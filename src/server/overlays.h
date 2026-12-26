@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+struct wlr_output;
 struct wlr_scene_tree;
 
 namespace umbriel {
@@ -30,6 +31,8 @@ namespace umbriel {
     void relayoutBanner();
     void relayoutCheatsheet();
     void relayoutConfirmation();
+    // Synchronously invalidates overlays anchored to a departing output while it is still valid.
+    void onOutputRemoved(const wlr_output* output);
     // Screenshot shortcuts leave overlays in place. Only a press that hides the banner is consumed here.
     bool dismissForPress(double lx, double ly, uint32_t button);
     // Hides the cheatsheet if it is visible; returns whether it was.

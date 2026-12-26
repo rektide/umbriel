@@ -26,6 +26,8 @@ Replies use `{"ok": ...}` or `{"err": "..."}`. Commands that take arguments send
 | `{"cmd":"outputs"}`                                                         | `umbriel outputs --json`                                   |
 | `{"cmd":"input-capture-permissions"}`                                       | `umbriel input-capture-permissions --json`                 |
 | `{"cmd":"input-capture-revoke","args":["<id>"]}`                            | `umbriel input-capture-revoke <id>`                        |
+| `{"cmd":"remote-desktop-permissions"}`                                      | `umbriel remote-desktop-permissions --json`                |
+| `{"cmd":"remote-desktop-revoke","args":["<id>"]}`                           | `umbriel remote-desktop-revoke <id>`                       |
 | `{"cmd":"global-shortcuts"}`                                                | `umbriel global-shortcuts --json`                          |
 | `{"cmd":"global-shortcuts-configure"}`                                      | `umbriel global-shortcuts-configure`                       |
 | `{"cmd":"global-shortcuts-revoke","args":["<application>"]}`                | `umbriel global-shortcuts-revoke <application>`            |
@@ -165,6 +167,12 @@ Inspection never picks, compiles, or binds an effect. Use `effects`, not `output
 `input-capture-permissions` lists remembered grants with `id`, `application`, `capabilities`, and `persist_mode`. Application identifiers can be empty and are not verified display names. The reply never contains restore credentials.
 
 `input-capture-revoke <id>` forgets a grant and stops its live capture sessions. `input-capture-revoke all` forgets every grant. Revoking an already forgotten valid ID succeeds. A state-write error is reported even though matching live capture sessions are stopped. See [Input capture](security.md#input-capture) for approval lifetimes and the state file location.
+
+## Remote desktop permissions
+
+`remote-desktop-permissions` lists remembered grants with `id`, `application`, `capabilities`, and `persist_mode`. Application identifiers can be empty and are not verified display names. The reply never contains restore credentials.
+
+`remote-desktop-revoke <id>` forgets a grant and closes live sessions using it. `remote-desktop-revoke all` forgets every grant and stops all active and pending remote desktop sessions, including one-time sessions. Revoking an already forgotten valid ID succeeds. A state-write error is reported even though affected live sessions are stopped. See [Remote desktop](security.md#remote-desktop) for approval lifetimes, emergency stop, and the state file location.
 
 ## Global shortcuts
 

@@ -9,6 +9,7 @@
 #include "scene/quit_confirm.h"
 #include "server/ipc.h"
 #include "server/overlays.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -42,17 +43,24 @@ namespace umbriel {
     case QuitConfirm::Kind::InputCapture:
       confirmInputCapture(rememberCapture);
       return;
+    case QuitConfirm::Kind::RemoteDesktop:
+      confirmRemoteDesktop(rememberCapture);
+      return;
     case QuitConfirm::Kind::GlobalShortcuts:
       confirmGlobalShortcuts();
       return;
     }
   }
 
-  bool Permissions::swallowsKeyRepeat() const { return showing(confirmation(), QuitConfirm::Kind::GlobalShortcuts); }
+  bool Permissions::swallowsKeyRepeat() const {
+    return showing(confirmation(), QuitConfirm::Kind::GlobalShortcuts)
+        || showing(confirmation(), QuitConfirm::Kind::RemoteDesktop);
+  }
 
   bool Permissions::blocksVirtualKeyboard() const {
     return showing(confirmation(), QuitConfirm::Kind::InputCapture)
-        || showing(confirmation(), QuitConfirm::Kind::GlobalShortcuts);
+        || showing(confirmation(), QuitConfirm::Kind::GlobalShortcuts)
+        || showing(confirmation(), QuitConfirm::Kind::RemoteDesktop);
   }
 
   void Permissions::setScreenCastActive(bool active) {
@@ -176,6 +184,10 @@ namespace umbriel {
       const auto id = std::exchange(m_pendingCaptureId, 0);
       m_server.inputCapture()->authorizeSession(id, false);
     }
+    if (m_pendingRemoteDesktopId != 0 && m_server.remoteDesktop() != nullptr) {
+      const auto id = std::exchange(m_pendingRemoteDesktopId, 0);
+      m_server.remoteDesktop()->authorizeSession(id, RemoteDesktop::AuthDecision::Denied);
+    }
     if (m_pendingInputId != 0) {
       const auto id = std::exchange(m_pendingInputId, 0);
       m_deniedInputNames.insert(m_pendingInputName);
@@ -286,6 +298,77 @@ namespace umbriel {
     }
     m_pendingCaptureId = 0;
     if (confirmation() != nullptr && confirmation()->kind() == QuitConfirm::Kind::InputCapture) {
+      confirmation()->hide();
+    }
+  }
+
+  void Permissions::requestRemoteDesktop(uint64_t id, RemoteDesktopPrompt prompt) {
+    if (m_server.stopping()
+        || m_server.sessionLock() != nullptr
+        || m_server.sessionLocked()
+        || (m_server.session() != nullptr && !m_server.session()->active)
+        || confirmation() == nullptr
+        || confirmation()->visible()
+        || m_pendingRemoteDesktopId != 0
+        || (m_server.inputCapture() != nullptr && m_server.inputCapture()->active())) {
+      if (m_server.remoteDesktop() != nullptr) {
+        m_server.remoteDesktop()->authorizeSession(id, RemoteDesktop::AuthDecision::Failed);
+      }
+      return;
+    }
+    m_pendingRemoteDesktopId = id;
+    confirmation()->showRemoteDesktop(std::move(prompt));
+    if (!confirmation()->visible()) {
+      failRemoteDesktop();
+    }
+  }
+
+  void Permissions::confirmRemoteDesktop(bool remember) {
+    if (m_pendingRemoteDesktopId == 0
+        || m_server.remoteDesktop() == nullptr
+        || m_server.stopping()
+        || m_server.sessionLock() != nullptr
+        || m_server.sessionLocked()
+        || (m_server.session() != nullptr && !m_server.session()->active)
+        || (m_server.inputCapture() != nullptr && m_server.inputCapture()->active())
+        || confirmation() == nullptr
+        || !confirmation()->visible()
+        || confirmation()->kind() != QuitConfirm::Kind::RemoteDesktop
+        || (remember && !confirmation()->canRememberRemoteDesktop())) {
+      failRemoteDesktop();
+      return;
+    }
+    // Re-rendering can lose the dialog when outputs shrink, rescale, or vanish; an unreadable prompt cannot approve.
+    if (confirmation()->refreshRemoteDesktop() && !confirmation()->visible()) {
+      failRemoteDesktop();
+      return;
+    }
+    const auto id = std::exchange(m_pendingRemoteDesktopId, 0);
+    confirmation()->hide();
+    m_server.remoteDesktop()->authorizeSession(
+        id, remember ? RemoteDesktop::AuthDecision::ApprovedRemember : RemoteDesktop::AuthDecision::ApprovedOnce
+    );
+  }
+
+  void Permissions::failRemoteDesktop() {
+    if (m_pendingRemoteDesktopId == 0) {
+      return;
+    }
+    const auto id = std::exchange(m_pendingRemoteDesktopId, 0);
+    if (confirmation() != nullptr && confirmation()->kind() == QuitConfirm::Kind::RemoteDesktop) {
+      confirmation()->hide();
+    }
+    if (m_server.remoteDesktop() != nullptr) {
+      m_server.remoteDesktop()->authorizeSession(id, RemoteDesktop::AuthDecision::Failed);
+    }
+  }
+
+  void Permissions::cancelRemoteDesktop(uint64_t id) {
+    if (m_pendingRemoteDesktopId != id) {
+      return;
+    }
+    m_pendingRemoteDesktopId = 0;
+    if (confirmation() != nullptr && confirmation()->kind() == QuitConfirm::Kind::RemoteDesktop) {
       confirmation()->hide();
     }
   }
@@ -460,6 +543,21 @@ namespace umbriel {
       if (!fromVirtualKeyboard && freshPress) {
         if (enterPressed) {
           confirmGlobalShortcuts();
+        } else {
+          dismissConfirmation();
+        }
+      }
+      return true;
+    }
+    if (confirm->kind() == QuitConfirm::Kind::RemoteDesktop) {
+      // Require a fresh physical press; repeats, held keys, virtual keyboards, and keybinds cannot answer.
+      if (!fromVirtualKeyboard && freshPress) {
+        const bool rememberRemote = confirm->canRememberRemoteDesktop()
+            && std::ranges::any_of(keysyms, [](uint32_t sym) { return sym == XKB_KEY_r || sym == XKB_KEY_R; });
+        if (rememberRemote) {
+          confirmRemoteDesktop(true);
+        } else if (enterPressed) {
+          confirmRemoteDesktop(false);
         } else {
           dismissConfirmation();
         }

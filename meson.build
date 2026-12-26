@@ -177,6 +177,25 @@ input_capture_protocol_c = custom_target(
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
 )
 
+remote_desktop_server_h = custom_target(
+  'umbriel-remote-desktop-v1-server-protocol.h',
+  input: 'protocols/umbriel-remote-desktop-v1.xml',
+  output: 'umbriel-remote-desktop-v1-server-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+)
+remote_desktop_client_h = custom_target(
+  'umbriel-remote-desktop-v1-client-protocol.h',
+  input: 'protocols/umbriel-remote-desktop-v1.xml',
+  output: 'umbriel-remote-desktop-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+)
+remote_desktop_protocol_c = custom_target(
+  'umbriel-remote-desktop-v1-protocol.c',
+  input: 'protocols/umbriel-remote-desktop-v1.xml',
+  output: 'umbriel-remote-desktop-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+)
+
 global_shortcuts_server_h = custom_target(
   'umbriel-global-shortcuts-v1-server-protocol.h',
   input: 'protocols/umbriel-global-shortcuts-v1.xml',
@@ -895,13 +914,19 @@ pure_sources = files(
   'src/config/value_parse.cpp',
   'src/config/section.cpp',
   'src/config/effects.cpp',
+  'src/core/private_state_file.cpp',
   'src/input/lid_state.cpp',
   'src/input/modifier_tap.cpp',
   'src/input/swipe_tracker.cpp',
   'src/input/keyboard_layout.cpp',
   'src/input/keyboard_leds.cpp',
   'src/input/keyboard_state.cpp',
+  'src/input/keysym_map.cpp',
+  'src/input/eis_geometry.cpp',
+  'src/input/emulated_device.cpp',
   'src/input/input_capture_geometry.cpp',
+  'src/input/remote_desktop_legacy.cpp',
+  'src/input/remote_desktop_permissions.cpp',
   'src/input/surface_layouts.cpp',
   'src/input/shortcuts_inhibit.cpp',
   'src/input/shortcut_keysym.cpp',
@@ -944,6 +969,7 @@ umbriel_pure_deps = [
   xkbcommon_dep,
   umbrielfx_dep,
   tomlplusplus_dep,
+  nlohmann_json_dep,
   layer_shell_protocol_dep,
   output_power_protocol_dep,
 ]
@@ -971,7 +997,6 @@ core_sources = files(
   'src/scene/effect_registry.cpp',
   'src/core/fdlimit.cpp',
   'src/core/log.cpp',
-  'src/core/private_state_file.cpp',
   'src/core/scheduling.cpp',
   'src/config/config.cpp',
   'src/config/fields.cpp',
@@ -1003,6 +1028,7 @@ core_sources = files(
   'src/server/overlays.cpp',
   'src/server/permissions.cpp',
   'src/server/pointer_devices.cpp',
+  'src/server/remote_desktop.cpp',
   'src/server/scene_roots.cpp',
   'src/server/server_config.cpp',
   'src/server/server_events.cpp',
@@ -1170,6 +1196,8 @@ umbriel_core = static_library(
   core_sources + [
     input_capture_server_h,
     input_capture_protocol_c,
+    remote_desktop_server_h,
+    remote_desktop_protocol_c,
     global_shortcuts_server_h,
     global_shortcuts_protocol_c,
     screen_capture_server_h,

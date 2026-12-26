@@ -21,6 +21,7 @@
 #include "server/ipc.h"
 #include "server/keyboards.h"
 #include "server/permissions.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -100,6 +101,47 @@ namespace umbriel {
           );
           std::println("    {}", shortcut["description"].dump(-1, ' ', true));
         }
+      }
+    }
+
+    std::string_view remoteDesktopDeviceSummary(uint32_t capabilities) {
+      if ((capabilities & 3U) == 3U) {
+        return "keyboard,pointer";
+      }
+      if ((capabilities & 1U) != 0) {
+        return "keyboard";
+      }
+      if ((capabilities & 2U) != 0) {
+        return "pointer";
+      }
+      return "none";
+    }
+
+    std::string_view remoteDesktopLifetimeName(uint32_t persistMode) {
+      if (persistMode == 1) {
+        return "application";
+      }
+      if (persistMode == 2) {
+        return "persistent";
+      }
+      return "once";
+    }
+
+    void printRemoteDesktopPermissions(const nlohmann::json& ok) {
+      if (!ok.is_array() || ok.empty()) {
+        return;
+      }
+      std::println("ID\tDEVICES\tLIFETIME\tAPPLICATION");
+      for (const auto& entry : ok) {
+        const std::string id = entry.value("id", "");
+        const uint32_t capabilities = entry.value("capabilities", uint32_t{0});
+        const uint32_t persistMode = entry.value("persist_mode", uint32_t{0});
+        const std::string app = entry.contains("application") && entry["application"].is_string()
+            ? entry["application"].dump(-1, ' ', true)
+            : "\"\"";
+        std::println(
+            "{}\t{}\t{}\t{}", id, remoteDesktopDeviceSummary(capabilities), remoteDesktopLifetimeName(persistMode), app
+        );
       }
     }
   } // namespace
@@ -231,6 +273,42 @@ namespace umbriel {
     auto* capture = server.inputCapture();
     if (capture == nullptr || !capture->revokePermission(args.front())) {
       return nlohmann::json{{"err", "unable to revoke input capture permission (invalid id or state write failed)"}};
+    }
+    return nlohmann::json{{"ok", true}};
+  }
+
+  nlohmann::json IpcCommands::remoteDesktopPermissions(Server& server, IpcArgs args) {
+    if (!args.empty()) {
+      return nlohmann::json{{"err", "usage: remote-desktop-permissions"}};
+    }
+    auto result = nlohmann::json::array();
+    if (auto* remote = server.remoteDesktop()) {
+      const auto listed = remote->permissions();
+      if (!listed) {
+        return nlohmann::json{{"err", "unable to read remote desktop permissions"}};
+      }
+      for (const auto& permission : *listed) {
+        result.push_back(
+            {{"id", permission.id},
+             {"application", permission.application},
+             {"capabilities", permission.capabilities},
+             {"persist_mode", permission.persistMode}}
+        );
+      }
+    }
+    return nlohmann::json{{"ok", std::move(result)}};
+  }
+
+  nlohmann::json IpcCommands::remoteDesktopRevoke(Server& server, IpcArgs args) {
+    if (args.size() != 1 || args.front().empty() || args.front().find_first_of(" \t\r\n") != std::string::npos) {
+      return nlohmann::json{{"err", "usage: remote-desktop-revoke <id|all>"}};
+    }
+    auto* remote = server.remoteDesktop();
+    if (remote == nullptr) {
+      return nlohmann::json{{"err", "remote desktop unavailable"}};
+    }
+    if (!remote->revokePermission(args.front())) {
+      return nlohmann::json{{"err", "unable to revoke remote desktop permission (invalid id or state write failed)"}};
     }
     return nlohmann::json{{"ok", true}};
   }
@@ -1963,6 +2041,11 @@ namespace umbriel {
        &IpcCommands::inputCapturePermissions, nullptr},
       {"input-capture-revoke", "<id|all>", "forget capture permission and stop sessions using it",
        IpcCommandGroup::Control, true, &IpcCommands::inputCaptureRevoke, nullptr, 2,
+       IpcArgCompletion(IpcArgCompletion::Kind::Choice, kRevokeChoices, "every remembered grant")},
+      {"remote-desktop-permissions", "", "list remembered remote desktop grants", IpcCommandGroup::Inspect, false,
+       &IpcCommands::remoteDesktopPermissions, &printRemoteDesktopPermissions},
+      {"remote-desktop-revoke", "<id|all>", "forget remote desktop permission and stop sessions using it",
+       IpcCommandGroup::Control, true, &IpcCommands::remoteDesktopRevoke, nullptr, 2,
        IpcArgCompletion(IpcArgCompletion::Kind::Choice, kRevokeChoices, "every remembered grant")},
       {"xwayland-settings", "<font> <icon-theme>", "announce a font and icon theme to X11 applications",
        IpcCommandGroup::Control, true, &IpcCommands::xwaylandSettings, nullptr},

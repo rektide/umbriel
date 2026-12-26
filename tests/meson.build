@@ -46,8 +46,14 @@ unit_tests = [
   ],
   ['keyboard-leds', ['unit/keyboard_leds.cpp'], [wayland_server_dep]],
   ['keyboard-state', ['unit/keyboard_state.cpp'], [wayland_server_dep]],
+  ['keysym-map', ['unit/keysym_map.cpp'], []],
   ['input-capture-geometry', ['unit/input_capture_geometry.cpp'], []],
   ['input-capture-permissions', ['unit/input_capture_permissions.cpp'], [umbriel_core_dep]],
+  ['remote-desktop-permissions', ['unit/remote_desktop_permissions.cpp'], []],
+  ['remote-desktop-legacy', ['unit/remote_desktop_legacy.cpp'], [wayland_server_dep]],
+  ['remote-desktop-prompt', ['unit/remote_desktop_prompt.cpp'], [umbriel_core_dep]],
+  ['eis-geometry', ['unit/eis_geometry.cpp'], []],
+  ['eis-portal', ['unit/eis_portal.cpp'], [umbriel_core_dep, wayland_server_dep, dependency('libei-1.0', version: '>=1.3')]],
   ['eis-socket', ['unit/eis_socket.cpp'], [umbriel_core_dep, wayland_server_dep]],
   ['surface-layouts', ['unit/surface_layouts.cpp'], []],
   ['shortcuts-inhibit', ['unit/shortcuts_inhibit.cpp'], []],
@@ -667,6 +673,11 @@ input_capture_client = executable(
   ['harness/clients/input_capture_client.cpp', input_capture_client_h, input_capture_protocol_c],
   dependencies: [wayland_client_dep, dependency('libei-1.0', version: '>=1.3')],
 )
+remote_desktop_client = executable(
+  'remote-desktop-client',
+  ['harness/clients/remote_desktop_client.cpp', remote_desktop_client_h, remote_desktop_protocol_c],
+  dependencies: [wayland_client_dep, dependency('libei-1.0', version: '>=1.3')],
+)
 global_shortcuts_client = executable(
   'global-shortcuts-client',
   ['harness/clients/global_shortcuts_client.cpp', global_shortcuts_client_h],
@@ -676,6 +687,7 @@ global_shortcuts_client = executable(
 harness_client_targets = [
   input_capture_compositor,
   input_capture_client,
+  remote_desktop_client,
   global_shortcuts_client,
   color_feedback_client,
   background_effect_client,

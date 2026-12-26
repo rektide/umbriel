@@ -13,6 +13,7 @@
 #include "server/actions.h"
 #include "server/keyboards.h"
 #include "server/overlays.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -70,6 +71,9 @@ namespace umbriel {
     }
     if (m_inputCapture != nullptr) {
       m_inputCapture->suspend();
+    }
+    if (m_remoteDesktop != nullptr) {
+      m_remoteDesktop->suspendForLockOrInactive();
     }
     if (!wlr_session_change_vt(m_session, vt)) {
       wlr_log(WLR_ERROR, "failed to switch to VT %u", vt);
@@ -366,6 +370,17 @@ namespace umbriel {
       // Input-method-owned virtual keyboards mirror events that already ran
       // through shortcut matching. Their last mask can also outlive the grab,
       // so folding it back in can turn a later plain key into a stale chord.
+      modifiers |= wlr_keyboard_get_modifiers(keyboard->wlr());
+    }
+    return modifiers;
+  }
+
+  uint32_t Server::physicalKeyboardModifiers() const {
+    uint32_t modifiers = 0;
+    for (const auto& keyboard : m_keyboards->all()) {
+      if (keyboard == nullptr || keyboard->wlr() == nullptr || keyboard->virtualDevice()) {
+        continue;
+      }
       modifiers |= wlr_keyboard_get_modifiers(keyboard->wlr());
     }
     return modifiers;

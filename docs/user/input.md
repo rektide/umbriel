@@ -235,4 +235,4 @@ This disables primary-selection paste, including Shift+Insert. Ctrl+C and Ctrl+V
 
 ## Input capture and controllers
 
-Sharing your keyboard and mouse with another machine through the InputCapture portal is described in [Input capture](security.md#input-capture). Steam's desktop controller mappings ask for permission first; `[input] x11_input_allow = true` skips the prompt for every X11 application. See [X11 desktop input](security.md#x11-desktop-input).
+Sharing your keyboard and mouse with another machine through the InputCapture portal is described in [Input capture](security.md#input-capture). Accepting remote keyboard and pointer control through the RemoteDesktop portal (either input-only or paired with fixed monitors, including [Virtual outputs](outputs.md#virtual-outputs)) is described in [Remote desktop](security.md#remote-desktop). Steam's desktop controller mappings ask for permission first; `[input] x11_input_allow = true` skips the prompt for every X11 application. See [X11 desktop input](security.md#x11-desktop-input).

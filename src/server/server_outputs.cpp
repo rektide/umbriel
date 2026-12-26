@@ -15,6 +15,8 @@
 #include "overview/overview.h"
 #include "scene/hint_rect.h"
 #include "server/ipc.h"
+#include "server/overlays.h"
+#include "server/remote_desktop.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -726,6 +728,9 @@ namespace umbriel {
     if (m_insertHint != nullptr && m_insertHint->output() == output) {
       m_insertHint->hideImmediate();
     }
+    if (m_overlays != nullptr) {
+      m_overlays->onOutputRemoved(output->wlr());
+    }
     // wlroots 0.20 does not track output lifetime for layer surfaces, so their wlr_output pointer would dangle once the
     // output is freed. Destroy them now while the wlr_output is still valid.
     {
@@ -775,6 +780,9 @@ namespace umbriel {
       m_effects.prepare(m_renderer);
     }
     markDirty(Dirty::Banner | Dirty::Cheatsheet | Dirty::QuitConfirm);
+    if (preferredOutput() == nullptr && m_overlays != nullptr) {
+      m_overlays->relayoutConfirmation();
+    }
     if (m_sessionLocked) {
       updateLockBlank();
     }
@@ -1594,7 +1602,10 @@ namespace umbriel {
     Server* self;
     self = wl_container_of(listener, self, m_outputLayoutChange);
     self->m_screenshots.cancelSelection();
-    self->markDirty(Dirty::Backdrop);
+    self->markDirty(Dirty::Backdrop | Dirty::QuitConfirm);
+    if (self->preferredOutput() == nullptr && self->m_overlays != nullptr) {
+      self->m_overlays->relayoutConfirmation();
+    }
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is
     // refreshed from arrangeLayers.
     for (const auto& output : self->m_outputs) {
@@ -1613,6 +1624,9 @@ namespace umbriel {
     if (self->m_inputCapture != nullptr) {
       self->m_inputCapture->updateOutputs();
     }
+    if (self->m_remoteDesktop != nullptr) {
+      self->m_remoteDesktop->onOutputsChanged();
+    }
   }
 
   void Server::updateOutputManagerConfig() {
@@ -1620,6 +1634,9 @@ namespace umbriel {
     scheduleIpcOutputsEvent();
     if (m_inputCapture != nullptr && !m_deferOutputManagerConfig) {
       m_inputCapture->updateOutputs();
+    }
+    if (m_remoteDesktop != nullptr && !m_deferOutputManagerConfig) {
+      m_remoteDesktop->onOutputsChanged();
     }
     if (m_outputManager == nullptr || m_deferOutputManagerConfig) {
       return;
@@ -2004,6 +2021,9 @@ namespace umbriel {
       }
       scheduleDisplacedViewRestore();
       markDirty(Dirty::Banner | Dirty::Cheatsheet | Dirty::QuitConfirm);
+      if (preferredOutput() == nullptr && m_overlays != nullptr) {
+        m_overlays->relayoutConfirmation();
+      }
       if (m_sessionLocked) {
         updateLockBlank();
       }
